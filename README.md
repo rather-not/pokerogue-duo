@@ -13,6 +13,7 @@ A lightweight, clean-room Android dual-screen wrapper for **live [PokéRogue](ht
 
 ## Login Notes
 - **Username / Password** and **Discord OAuth** work natively in the WebView (cookies and sessions persist across launches).
+- When any text input is focused (Login, Register, search, nicknames), the bottom-screen companion automatically hides so the Retroid's bottom-screen Android keyboard appears unobstructed, then restores automatically once typing finishes.
 - Google OAuth blocks embedded Android WebViews (`disallowed_useragent`); if your account uses Google sign-in, link a username/password or Discord login in a regular browser first.
 
 ## Building Locally

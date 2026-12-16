@@ -77,6 +77,51 @@
     }
   } catch (_) {}
 
+  // ── 2b. Yield bottom screen to Android IME whenever an HTML text input is focused ──
+  var lastTextInputActive = false;
+  var blurTimer = null;
+
+  function isTextInputElement(el) {
+    if (!el || !document.contains(el)) return false;
+    var tag = el.tagName;
+    if (tag === "TEXTAREA") return !el.disabled && !el.readOnly;
+    if (tag === "INPUT") {
+      var t = String(el.type || "text").toLowerCase();
+      if (t === "button" || t === "submit" || t === "checkbox" || t === "radio" || t === "file" || t === "hidden" || t === "range") {
+        return false;
+      }
+      return !el.disabled && !el.readOnly;
+    }
+    return Boolean(el.isContentEditable);
+  }
+
+  function pushTextInputState(active) {
+    if (active === lastTextInputActive) return;
+    lastTextInputActive = active;
+    try {
+      if (window.DuoBridge && typeof window.DuoBridge.setTextInputActive === "function") {
+        window.DuoBridge.setTextInputActive(active);
+      }
+    } catch (_) {}
+  }
+
+  function syncTextInputState() {
+    var active = isTextInputElement(document.activeElement);
+    if (active) {
+      if (blurTimer) { clearTimeout(blurTimer); blurTimer = null; }
+      pushTextInputState(true);
+    } else if (lastTextInputActive && !blurTimer) {
+      // Short debounce so moving focus between Username -> Password doesn't flicker
+      blurTimer = setTimeout(function () {
+        blurTimer = null;
+        pushTextInputState(isTextInputElement(document.activeElement));
+      }, 200);
+    }
+  }
+
+  document.addEventListener("focusin", syncTextInputState, true);
+  document.addEventListener("focusout", syncTextInputState, true);
+
   // ── 3. Boot-time capture for allBiomes (Map) and SpeciesDataMap ──
   var origMapSet = Map.prototype.set;
   Map.prototype.set = function (k, v) {
@@ -922,6 +967,7 @@
 
   setInterval(function () {
     try {
+      syncTextInputState();
       var snap = buildSnapshot();
       if (!snap) return;
       window.__lastCompanionState = snap;

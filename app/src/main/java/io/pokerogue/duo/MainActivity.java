@@ -59,6 +59,7 @@ public class MainActivity extends AppCompatActivity {
     private int attachedDisplayId = Display.INVALID_DISPLAY;
     private String lastStateJson = null;
     private boolean isResumed = false;
+    private boolean textInputActive = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
@@ -90,11 +91,31 @@ public class MainActivity extends AppCompatActivity {
             }
             lastStateJson = json;
             mainHandler.post(() -> {
-                if (isResumed && (presentation == null || !presentation.isShowing())) {
+                if (isResumed && !textInputActive && (presentation == null || !presentation.isShowing())) {
                     syncPresentation();
                 }
                 if (presentation != null && presentation.isShowing()) {
                     presentation.pushStateJson(json);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setTextInputActive(boolean active) {
+            mainHandler.post(() -> {
+                if (textInputActive == active) {
+                    return;
+                }
+                textInputActive = active;
+                Log.i(TAG, "Text input active=" + active + " (yielding Display 2 for IME)");
+                if (active) {
+                    // Dismiss/hide Presentation so Android's bottom-screen IME (Gboard) is
+                    // 100% unobstructed and touchable on Display 2.
+                    if (presentation != null && presentation.isShowing()) {
+                        presentation.hide();
+                    }
+                } else {
+                    syncPresentation();
                 }
             });
         }
@@ -312,13 +333,32 @@ public class MainActivity extends AppCompatActivity {
             dismissPresentation();
             return;
         }
+        if (textInputActive) {
+            if (presentation != null && presentation.isShowing()) {
+                presentation.hide();
+            }
+            return;
+        }
         Display secondary = findSecondaryDisplay();
         if (secondary == null) {
             dismissPresentation();
             return;
         }
-        if (presentation != null && presentation.isShowing() && attachedDisplayId == secondary.getDisplayId()) {
-            return;
+        if (presentation != null && attachedDisplayId == secondary.getDisplayId()) {
+            if (!presentation.isShowing()) {
+                try {
+                    presentation.show();
+                    if (lastStateJson != null) {
+                        presentation.pushStateJson(lastStateJson);
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "Error re-showing CompanionPresentation; recreating", e);
+                    dismissPresentation();
+                }
+            }
+            if (presentation != null && presentation.isShowing()) {
+                return;
+            }
         }
         dismissPresentation();
         try {
