@@ -1,0 +1,874 @@
+/**
+ * PokéRogue Duo — Clean-Room Runtime Companion Hook
+ *
+ * Injected at document-start into https://pokerogue.net/ by MainActivity.
+ * - Disables Service Worker registration so the native WebView reliably sees
+ *   fresh BattleScene chunks and hooks window.__pkrScene.
+ * - Captures allBiomes (Map) and SpeciesDataMap (Object.assign) once at boot.
+ * - Synthesizes digital buttons[6]/[7] for Android handheld analog L2/R2 triggers.
+ * - Streams live Battle, Catch-Rate, Shop/TM, Biome, and Party snapshots to
+ *   Android's window.DuoBridge.updateState(json) every 300ms (deduplicated).
+ */
+(function () {
+  if (window.__duoHookInstalled) {
+    return;
+  }
+  window.__duoHookInstalled = true;
+
+  // ── 1. Service Worker bypass so BattleScene hook always attaches cleanly ──
+  try {
+    if ("serviceWorker" in navigator && navigator.serviceWorker) {
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        regs.forEach(function (r) { r.unregister(); });
+      }).catch(function () {});
+      navigator.serviceWorker.register = function () {
+        return Promise.resolve({ scope: "/" });
+      };
+    }
+  } catch (_) {}
+
+  // ── 2. Clean-room analog L2/R2 trigger shim for Android handheld gamepads ──
+  try {
+    var nav = window.navigator;
+    var origGetGamepads = nav.getGamepads ? nav.getGamepads.bind(nav) : null;
+    if (origGetGamepads) {
+      var axisRest = Object.create(null);
+      nav.getGamepads = function () {
+        var pads = origGetGamepads();
+        if (!pads) return pads;
+        var out = [];
+        for (var i = 0; i < pads.length; i++) {
+          var pad = pads[i];
+          if (!pad) { out.push(null); continue; }
+          var axes = pad.axes || [];
+          var key = pad.index + ":" + pad.id;
+          var base = axisRest[key] || (axisRest[key] = Object.create(null));
+          var cand = [];
+          for (var a = 4; a < axes.length; a++) {
+            if (typeof base[a] !== "number") base[a] = axes[a];
+            cand.push(a);
+          }
+          var l2 = false, r2 = false;
+          if (cand.length >= 2) {
+            l2 = Math.abs(axes[cand[0]] - base[cand[0]]) > 0.5;
+            r2 = Math.abs(axes[cand[1]] - base[cand[1]]) > 0.5;
+          } else if (cand.length === 1) {
+            var delta = axes[cand[0]] - base[cand[0]];
+            l2 = delta < -0.5;
+            r2 = delta > 0.5;
+          }
+          var nb = pad.buttons || [];
+          l2 = l2 || Boolean(nb[6] && (nb[6].pressed || nb[6].value > 0.5));
+          r2 = r2 || Boolean(nb[7] && (nb[7].pressed || nb[7].value > 0.5));
+          var len = Math.max(nb.length, 8);
+          var btns = new Array(len);
+          for (var b = 0; b < len; b++) {
+            btns[b] = nb[b] ? { pressed: nb[b].pressed, touched: nb[b].touched, value: nb[b].value } : { pressed: false, touched: false, value: 0 };
+          }
+          btns[6] = { pressed: l2, touched: l2, value: l2 ? 1 : 0 };
+          btns[7] = { pressed: r2, touched: r2, value: r2 ? 1 : 0 };
+          out.push({
+            id: pad.id, index: pad.index, connected: pad.connected, mapping: pad.mapping,
+            timestamp: pad.timestamp, axes: axes, buttons: btns, vibrationActuator: pad.vibrationActuator
+          });
+        }
+        return out;
+      };
+    }
+  } catch (_) {}
+
+  // ── 3. Boot-time capture for allBiomes (Map) and SpeciesDataMap ──
+  var origMapSet = Map.prototype.set;
+  Map.prototype.set = function (k, v) {
+    var res = origMapSet.call(this, k, v);
+    if (!window.__pkrBiomes && v && typeof v === "object" && typeof v.biomeId === "number" && Array.isArray(v.biomeLinks) && v.pokemonPool) {
+      window.__pkrBiomes = this;
+      console.log("[DuoHook] Captured allBiomes Map");
+    }
+    if (window.__pkrBiomes && window.__pkrBiomes.size >= 34) {
+      Map.prototype.set = origMapSet;
+    }
+    return res;
+  };
+
+  var origAssign = Object.assign;
+  Object.assign = function (target) {
+    var res = origAssign.apply(Object, arguments);
+    if (!window.__pkrSpecies && arguments.length >= 9 && res && res[1] && res[1].species && res[1].species.speciesId === 1) {
+      window.__pkrSpecies = res;
+      Object.assign = origAssign;
+      console.log("[DuoHook] Captured SpeciesDataMap (" + Object.keys(res).length + " species)");
+    }
+    return res;
+  };
+
+  // ── 4. Static lookup tables (standard Pokémon / PokéRogue enums) ──
+  var TYPES = [
+    "NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL",
+    "FIRE", "WATER", "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK", "FAIRY", "STELLAR"
+  ];
+  var NATURES = [
+    "Hardy", "Lonely", "Brave", "Adamant", "Naughty", "Bold", "Docile", "Relaxed", "Impish", "Lax",
+    "Timid", "Hasty", "Serious", "Jolly", "Naive", "Modest", "Mild", "Quiet", "Bashful", "Rash",
+    "Calm", "Gentle", "Sassy", "Careful", "Quirky"
+  ];
+  var WEATHERS = [
+    "", "Sunny", "Rain", "Sandstorm", "Hail", "Snow", "Fog", "Heavy Rain", "Harsh Sun", "Strong Winds"
+  ];
+  var TERRAINS = ["", "Misty", "Electric", "Grassy", "Psychic"];
+  var TIME_NAMES = { "-1": "All", "0": "Dawn", "1": "Day", "2": "Dusk", "3": "Night" };
+  var TIER_NAMES = ["COMMON", "GREAT", "ULTRA", "ROGUE", "MASTER", "LUXURY"];
+  var BIOME_NAMES = {
+    0: "Town", 1: "Plains", 2: "Grassy Field", 3: "Tall Grass", 4: "Metropolis",
+    5: "Forest", 6: "Sea", 7: "Swamp", 8: "Beach", 9: "Lake",
+    10: "Seabed", 11: "Mountain", 12: "Badlands", 13: "Cave", 14: "Desert",
+    15: "Ice Cave", 16: "Meadow", 17: "Power Plant", 18: "Volcano", 19: "Graveyard",
+    20: "Dojo", 21: "Factory", 22: "Ancient Ruins", 23: "Wasteland", 24: "Abyss",
+    25: "Space", 26: "Construction Site", 27: "Jungle", 28: "Fairy Cave", 29: "Temple",
+    30: "Slum", 31: "Snowy Forest", 40: "Island", 41: "Laboratory", 50: "End"
+  };
+
+  var BALL_DEFS = [
+    { type: 0, shortName: "Poké", mult: 1 },
+    { type: 1, shortName: "Great", mult: 1.5 },
+    { type: 2, shortName: "Ultra", mult: 2 },
+    { type: 3, shortName: "Rogue", mult: 3 },
+    { type: 4, shortName: "Master", mult: -1 }
+  ];
+
+  var CLASSIC_MILESTONES = [
+    { wave: 5, label: "Youngster / Lass" },
+    { wave: 8, label: "Rival 1" },
+    { wave: 20, label: "Gym Leader (20-cycle)" },
+    { wave: 25, label: "Rival 2" },
+    { wave: 30, label: "Gym Leader (30-cycle)" },
+    { wave: 35, label: "Evil Team Grunt" },
+    { wave: 55, label: "Rival 3" },
+    { wave: 62, label: "Evil Team Grunts" },
+    { wave: 64, label: "Evil Team Grunts" },
+    { wave: 66, label: "Evil Team Admin" },
+    { wave: 95, label: "Rival 4" },
+    { wave: 112, label: "Evil Team Grunts" },
+    { wave: 114, label: "Evil Team Admin" },
+    { wave: 115, label: "Evil Team Leader" },
+    { wave: 145, label: "Rival 5 (Mega Rayquaza)" },
+    { wave: 165, label: "Evil Team Boss" },
+    { wave: 182, label: "Elite Four #1" },
+    { wave: 184, label: "Elite Four #2" },
+    { wave: 186, label: "Elite Four #3" },
+    { wave: 188, label: "Elite Four #4" },
+    { wave: 190, label: "Champion" },
+    { wave: 195, label: "Rival Final" },
+    { wave: 200, label: "Eternatus" }
+  ];
+
+  var ABILITY_IMMUNITIES = {
+    "Levitate": { type: "GROUND", note: "Levitate → Ground 0×" },
+    "Earth Eater": { type: "GROUND", note: "Earth Eater → Ground 0×" },
+    "Flash Fire": { type: "FIRE", note: "Flash Fire → Fire 0×" },
+    "Well-Baked Body": { type: "FIRE", note: "Well-Baked Body → Fire 0×" },
+    "Water Absorb": { type: "WATER", note: "Water Absorb → Water 0×" },
+    "Storm Drain": { type: "WATER", note: "Storm Drain → Water 0×" },
+    "Dry Skin": { type: "WATER", note: "Dry Skin → Water 0×, Fire +25%" },
+    "Volt Absorb": { type: "ELECTRIC", note: "Volt Absorb → Electric 0×" },
+    "Lightning Rod": { type: "ELECTRIC", note: "Lightning Rod → Electric 0×" },
+    "Motor Drive": { type: "ELECTRIC", note: "Motor Drive → Electric 0×" },
+    "Sap Sipper": { type: "GRASS", note: "Sap Sipper → Grass 0×" },
+    "Thick Fat": { type: "", note: "Thick Fat → Fire/Ice ½×" },
+    "Heatproof": { type: "", note: "Heatproof → Fire ½×" },
+    "Water Bubble": { type: "", note: "Water Bubble → Fire ½×" },
+    "Purifying Salt": { type: "", note: "Purifying Salt → Ghost ½×" },
+    "Wonder Guard": { type: "", note: "Wonder Guard → Only SE hits" },
+    "Tera Shell": { type: "", note: "Tera Shell → Resists at full HP" }
+  };
+
+  function typeName(t) {
+    return (t >= 0 && t < TYPES.length) ? TYPES[t] : "UNKNOWN";
+  }
+
+  function formatLabel(raw) {
+    if (!raw || raw === "NONE") return "";
+    return String(raw).split("_").map(function (w) {
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    }).join(" ");
+  }
+
+  function stripMarkup(text) {
+    return String(text || "")
+      .replace(/\[\/?(?:color|b|i|u|s|shadow|stroke|size)[^\]]*\]/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function statusShort(eff) {
+    switch (eff) {
+      case 1: return "PSN";
+      case 2: return "TOX";
+      case 3: return "PAR";
+      case 4: return "SLP";
+      case 5: return "FRZ";
+      case 6: return "BRN";
+      case 7: return "FNT";
+      default: return "";
+    }
+  }
+
+  function statusCatchMult(eff) {
+    if (eff === 4 || eff === 5) return 2.5;
+    if (eff === 1 || eff === 2 || eff === 3 || eff === 6) return 1.5;
+    return 1;
+  }
+
+  function catShort(cat) {
+    if (cat === 0) return "PHY";
+    if (cat === 1) return "SPE";
+    return "STA";
+  }
+
+  function luckTierString(luck) {
+    if (luck >= 14) return "SSS";
+    if (luck >= 12) return "SS";
+    if (luck >= 10) return "S+";
+    if (luck >= 9) return "S";
+    if (luck >= 8) return "A+";
+    if (luck >= 7) return "A";
+    if (luck >= 6) return "A-";
+    if (luck >= 5) return "B+";
+    if (luck >= 4) return "B";
+    if (luck >= 3) return "B-";
+    if (luck >= 2) return "C+";
+    if (luck >= 1) return "C";
+    return "D";
+  }
+
+  function getPartyLuck(party) {
+    var total = 0;
+    for (var i = 0; i < party.length; i++) {
+      var p = party[i];
+      if (!p) continue;
+      if (p.isShiny && p.isShiny()) {
+        total += (typeof p.variant === "number" ? p.variant : 0) + 1;
+      }
+      if (p.isFusion && p.isFusion() && p.fusionShiny) {
+        total += (typeof p.fusionVariant === "number" ? p.fusionVariant : 0) + 1;
+      }
+    }
+    return Math.min(14, total);
+  }
+
+  function getStatStages(p) {
+    var out = {};
+    var bs = p.summonData && p.summonData.battleStats;
+    if (!bs) return out;
+    var pairs = [["Atk", 1], ["Def", 2], ["SpA", 3], ["SpD", 4], ["Spd", 5], ["Acc", 6], ["Eva", 7]];
+    for (var i = 0; i < pairs.length; i++) {
+      var v = bs[pairs[i][1]] || 0;
+      if (v !== 0) out[pairs[i][0]] = v;
+    }
+    return out;
+  }
+
+  function computeTypeChart(pokemon, includeAbility) {
+    var quadWeak = [], weak = [], resist = [], quadResist = [], immune = [], abilityNotes = [];
+    var immuneOverrides = Object.create(null);
+
+    if (includeAbility) {
+      try {
+        var ab = pokemon.getAbility && pokemon.getAbility();
+        if (ab && ab.name && ABILITY_IMMUNITIES[ab.name]) {
+          var info = ABILITY_IMMUNITIES[ab.name];
+          abilityNotes.push(info.note);
+          if (info.type) immuneOverrides[info.type] = true;
+        }
+        if (pokemon.hasPassive && pokemon.hasPassive()) {
+          var pas = pokemon.getPassiveAbility && pokemon.getPassiveAbility();
+          if (pas && pas.name && ABILITY_IMMUNITIES[pas.name]) {
+            var pInfo = ABILITY_IMMUNITIES[pas.name];
+            abilityNotes.push("Passive: " + pInfo.note);
+            if (pInfo.type) immuneOverrides[pInfo.type] = true;
+          }
+        }
+      } catch (_) {}
+    }
+
+    for (var t = 0; t <= 17; t++) {
+      var lbl = typeName(t);
+      if (immuneOverrides[lbl]) {
+        immune.push(lbl);
+        continue;
+      }
+      var mult = 1;
+      try {
+        mult = pokemon.getAttackTypeEffectiveness(t, { simulated: true });
+      } catch (_) { mult = 1; }
+      if (mult === 0) immune.push(lbl);
+      else if (mult >= 4) quadWeak.push(lbl);
+      else if (mult >= 2) weak.push(lbl);
+      else if (mult <= 0.25) quadResist.push(lbl);
+      else if (mult < 1) resist.push(lbl);
+    }
+    return { quadWeak: quadWeak, weak: weak, resist: resist, quadResist: quadResist, immune: immune, abilityNotes: abilityNotes };
+  }
+
+  function computeDamagePreview(attacker, defender, move, revealed) {
+    try {
+      if (!move || move.category === 2 || move.power < 0) return null;
+      var ally = defender.getAlly ? defender.getAlly() : null;
+      var res = defender.getAttackDamage({
+        source: attacker,
+        move: move,
+        isCritical: false,
+        simulated: true,
+        ignoreAbility: !revealed,
+        ignoreSourceAbility: false,
+        ignoreAllyAbility: !(ally && ally.waveData && ally.waveData.abilityRevealed),
+        ignoreSourceAllyAbility: false
+      });
+      var maxDmg = res && typeof res.damage === "number" ? res.damage : 0;
+      if (maxDmg <= 0) return "0%";
+      var minDmg = Math.floor(maxDmg * 0.85);
+      var hp = Math.max(1, defender.hp);
+      var maxHp = Math.max(1, defender.getMaxHp());
+
+      if (defender.isBoss && defender.isBoss() && defender.bossSegments > 1 && defender.bossSegmentIndex > 0) {
+        var segSize = maxHp / defender.bossSegments;
+        var threshold = defender.bossSegmentIndex * segSize;
+        if (hp - minDmg <= threshold) {
+          return "Breaks Shield";
+        }
+      }
+      if (minDmg >= hp) return "OHKO";
+      if (minDmg * 2 >= hp) return "2HKO";
+      var minPct = Math.round((Math.min(minDmg, hp) / maxHp) * 100);
+      var maxPct = Math.round((Math.min(maxDmg, hp) / maxHp) * 100);
+      return minPct === maxPct ? (minPct + "%") : (minPct + "%-" + maxPct + "%");
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function computeCatchRates(scene, enemy, isTrainer, activeEnemyCount) {
+    if (isTrainer) return [];
+    var maxHp = Math.max(1, enemy.getMaxHp());
+    var hp = Math.max(1, enemy.hp);
+    var _3m = 3 * maxHp;
+    var _2h = 2 * hp;
+    var baseCatchRate = (enemy.species && enemy.species.catchRate) ? enemy.species.catchRate : 45;
+    var sMult = enemy.status ? statusCatchMult(enemy.status.effect) : 1;
+    var bossLocked = Boolean(enemy.isBoss && enemy.isBoss() && enemy.bossSegmentIndex >= 1);
+    var counts = scene.pokeballCounts || {};
+
+    // Count caught dex species for Gen 6 critical capture bonus
+    var dexCount = 0;
+    try {
+      var dd = scene.gameData && scene.gameData.dexData;
+      if (dd) {
+        for (var k in dd) {
+          if (dd[k] && dd[k].caughtAttr) dexCount++;
+        }
+      }
+    } catch (_) {}
+    var dexMult = (scene.gameMode && scene.gameMode.isDaily) || dexCount > 800 ? 2.5
+      : dexCount > 600 ? 2 : dexCount > 400 ? 1.5 : dexCount > 200 ? 1 : dexCount > 100 ? 0.5 : 0;
+
+    // Catching Charm stack check
+    var charmMult = 1;
+    try {
+      var mods = scene.modifiers || [];
+      for (var mi = 0; mi < mods.length; mi++) {
+        var mn = mods[mi] && mods[mi].type && mods[mi].type.name;
+        if (mn && mn.toLowerCase().indexOf("catching charm") >= 0) {
+          charmMult = Math.pow(2, mods[mi].stackCount || 1);
+        }
+      }
+    } catch (_) {}
+
+    return BALL_DEFS.map(function (b) {
+      var count = Number(counts[b.type] || 0);
+      var blocked = null;
+      if (activeEnemyCount > 1) blocked = "KO 1 foe";
+      else if (bossLocked && b.type !== 4) blocked = "Shields";
+
+      if (b.mult === -1) {
+        return { type: b.type, shortName: b.shortName, count: count, chancePct: 100, critPct: 0, blocked: blocked };
+      }
+      var modRate = Math.round((((_3m - _2h) * baseCatchRate * b.mult) / _3m) * sMult);
+      if (modRate >= 255) {
+        return { type: b.type, shortName: b.shortName, count: count, chancePct: 100, critPct: 0, blocked: blocked };
+      }
+      if (modRate <= 0) {
+        return { type: b.type, shortName: b.shortName, count: count, chancePct: 0, critPct: 0, blocked: blocked };
+      }
+      var shakeProb = Math.round(65536 / Math.pow(255 / modRate, 0.1875));
+      var pShake = Math.min(1, Math.max(0, shakeProb / 65536));
+      var critRaw = Math.floor((charmMult * dexMult * Math.min(255, modRate)) / 6);
+      var pCrit = Math.min(1, Math.max(0, critRaw / 256));
+      var pTotal = pCrit * pShake + (1 - pCrit) * Math.pow(pShake, 3);
+      var rawPct = pTotal * 100;
+      var chancePct = rawPct < 10 ? Math.round(rawPct * 10) / 10 : Math.round(rawPct);
+      return {
+        type: b.type, shortName: b.shortName, count: count,
+        chancePct: Math.min(100, Math.max(0, chancePct)),
+        critPct: Math.round(pCrit * 100),
+        blocked: blocked
+      };
+    });
+  }
+
+  function serializeMoves(pokemon) {
+    try {
+      return pokemon.getMoveset().map(function (pm) {
+        var m = pm.getMove();
+        var maxPp = pm.getMovePp();
+        var effType = m.type;
+        try { effType = pokemon.getMoveType(m); } catch (_) {}
+        return {
+          name: pm.getName(),
+          type: typeName(effType),
+          category: catShort(m.category),
+          power: m.power > 0 ? m.power : 0,
+          accuracy: m.accuracy > 0 ? m.accuracy : 0,
+          pp: Math.max(0, maxPp - pm.ppUsed),
+          maxPp: maxPp
+        };
+      });
+    } catch (_) { return []; }
+  }
+
+  function serializeHeldItems(pokemon) {
+    try {
+      return pokemon.getHeldItems().map(function (it) {
+        return {
+          name: (it.type && it.type.name) ? it.type.name : "Item",
+          count: it.getStackCount ? it.getStackCount() : (it.stackCount || 1)
+        };
+      });
+    } catch (_) { return []; }
+  }
+
+  function serializeShopOption(opt, party, money) {
+    try {
+      var mto = opt && opt.modifierTypeOption;
+      var modType = mto && mto.type;
+      if (!modType) return null;
+      var cost = Number(mto.cost || 0);
+      var tier = TIER_NAMES[modType.tier || 0] || "COMMON";
+      var desc = "";
+      try { desc = stripMarkup(modType.getDescription ? modType.getDescription() : ""); } catch (_) {}
+
+      var tm = null;
+      var usableBy = [];
+
+      if (typeof modType.moveId === "number") {
+        var canLearn = [], alreadyKnows = [];
+        for (var i = 0; i < party.length; i++) {
+          var p = party[i];
+          try {
+            if (p.isTmCompatible(modType.moveId, true)) canLearn.push(p.getNameToRender());
+            else if (p.isTmCompatible(modType.moveId, false)) alreadyKnows.push(p.getNameToRender());
+          } catch (_) {}
+        }
+        var tmType = "UNKNOWN";
+        if (typeof modType.iconImage === "string" && modType.iconImage.indexOf("tm_") === 0) {
+          tmType = modType.iconImage.slice(3).toUpperCase();
+        }
+        tm = {
+          moveName: modType.name || "TM",
+          type: tmType,
+          category: "TM",
+          power: 0,
+          accuracy: 0,
+          pp: 0,
+          canLearn: canLearn,
+          alreadyKnows: alreadyKnows
+        };
+      } else if (typeof modType.selectFilter === "function") {
+        for (var j = 0; j < party.length; j++) {
+          try {
+            var msg = modType.selectFilter(party[j]);
+            if (msg === null || msg === undefined) {
+              usableBy.push(party[j].getNameToRender());
+            }
+          } catch (_) {}
+        }
+      }
+
+      return {
+        name: modType.name || "Item",
+        tier: tier,
+        cost: cost,
+        affordable: cost <= money,
+        description: desc,
+        tm: tm,
+        usableBy: usableBy
+      };
+    } catch (_) { return null; }
+  }
+
+  function serializeShopState(scene, party) {
+    try {
+      var handler = scene.ui && scene.ui.getHandler ? scene.ui.getHandler() : null;
+      if (!handler || !handler.active || !Array.isArray(handler.options) || !Array.isArray(handler.shopOptionsRows)) {
+        return { active: false, rerollCost: -1, rewards: [], shopItems: [] };
+      }
+      var money = scene.money || 0;
+      var rewards = [];
+      for (var i = 0; i < handler.options.length; i++) {
+        var r = serializeShopOption(handler.options[i], party, money);
+        if (r) rewards.push(r);
+      }
+      var shopItems = [];
+      for (var rIdx = 0; rIdx < handler.shopOptionsRows.length; rIdx++) {
+        var row = handler.shopOptionsRows[rIdx];
+        if (!Array.isArray(row)) continue;
+        for (var cIdx = 0; cIdx < row.length; cIdx++) {
+          var s = serializeShopOption(row[cIdx], party, money);
+          if (s) shopItems.push(s);
+        }
+      }
+      var rerollCost = typeof handler.rerollCost === "number" ? handler.rerollCost : -1;
+      return { active: rewards.length > 0 || shopItems.length > 0, rerollCost: rerollCost, rewards: rewards, shopItems: shopItems };
+    } catch (_) {
+      return { active: false, rerollCost: -1, rewards: [], shopItems: [] };
+    }
+  }
+
+  function getSpeciesName(speciesId) {
+    var sm = window.__pkrSpecies;
+    if (sm && sm[speciesId] && sm[speciesId].species && sm[speciesId].species.name) {
+      return sm[speciesId].species.name;
+    }
+    return "#" + speciesId;
+  }
+
+  function buildBiomeGraph(timeOfDay) {
+    var bm = window.__pkrBiomes;
+    if (!bm || !bm.size) return [];
+
+    function collectPool(poolByTime) {
+      if (!poolByTime) return [];
+      var seen = Object.create(null);
+      var out = [];
+      function addList(arr) {
+        if (!Array.isArray(arr)) return;
+        for (var i = 0; i < arr.length; i++) {
+          if (!seen[arr[i]]) { seen[arr[i]] = true; out.push(getSpeciesName(arr[i])); }
+        }
+      }
+      addList(poolByTime[-1]);
+      if (timeOfDay !== -1) addList(poolByTime[timeOfDay]);
+      else { addList(poolByTime[0]); addList(poolByTime[1]); addList(poolByTime[2]); addList(poolByTime[3]); }
+      return out;
+    }
+
+    var nodes = [];
+    bm.forEach(function (biome, biomeId) {
+      var links = (biome.biomeLinks || []).map(function (lk) {
+        if (Array.isArray(lk)) {
+          var w = Math.max(1, Number(lk[1]) || 1);
+          return { toId: lk[0], weight: w, chancePct: Math.round(100 / w) };
+        }
+        return { toId: lk, weight: 1, chancePct: 100 };
+      });
+      var p = biome.pokemonPool || {};
+      nodes.push({
+        id: biomeId,
+        name: BIOME_NAMES[biomeId] || ("Biome #" + biomeId),
+        links: links,
+        pools: {
+          common: collectPool(p[0]),
+          uncommon: collectPool(p[1]),
+          rare: collectPool(p[2]),
+          superRare: collectPool(p[3]),
+          ultraRare: collectPool(p[4]),
+          boss: collectPool(p[5]),
+          bossRare: collectPool(p[6]),
+          bossSuperRare: collectPool(p[7]),
+          bossUltraRare: collectPool(p[8])
+        }
+      });
+    });
+    nodes.sort(function (a, b) { return a.id - b.id; });
+    return nodes;
+  }
+
+  function getNextMilestone(wave, isClassic) {
+    if (!isClassic || wave <= 0) return null;
+    for (var i = 0; i < CLASSIC_MILESTONES.length; i++) {
+      if (CLASSIC_MILESTONES[i].wave >= wave) {
+        return { wave: CLASSIC_MILESTONES[i].wave, label: CLASSIC_MILESTONES[i].label, inWaves: CLASSIC_MILESTONES[i].wave - wave };
+      }
+    }
+    return null;
+  }
+
+  function serializeEnemy(scene, enemy, activePlayers, isTrainer, activeEnemyCount) {
+    var revealed = Boolean(enemy.waveData && enemy.waveData.abilityRevealed);
+    var effSpd = enemy.getEffectiveStat ? enemy.getEffectiveStat(5) : 0;
+    var typeChart = computeTypeChart(enemy, revealed);
+    var caught = false;
+    try {
+      var rootId = enemy.species.getRootSpeciesId();
+      caught = Boolean(scene.gameData && scene.gameData.dexData && scene.gameData.dexData[rootId] && scene.gameData.dexData[rootId].caughtAttr);
+    } catch (_) {}
+
+    var playerMatchups = activePlayers.map(function (player) {
+      var pSpd = player.getEffectiveStat ? player.getEffectiveStat(5) : 0;
+      var speedCompare = pSpd > effSpd ? "FASTER" : pSpd < effSpd ? "SLOWER" : "TIE";
+      var moves = player.getMoveset().map(function (pm) {
+        var m = pm.getMove();
+        var maxPp = pm.getMovePp();
+        var effType = m.type;
+        try { effType = player.getMoveType(m); } catch (_) {}
+        var effectiveness = 1;
+        try {
+          if (m.category !== 2) {
+            effectiveness = enemy.getMoveEffectiveness(player, m, true, undefined, !revealed);
+          }
+        } catch (_) {
+          try { effectiveness = enemy.getAttackTypeEffectiveness(effType, { source: player, simulated: true, move: m }); } catch (_) {}
+        }
+        var damageText = computeDamagePreview(player, enemy, m, revealed);
+        return {
+          name: pm.getName(),
+          type: typeName(effType),
+          category: catShort(m.category),
+          power: m.power > 0 ? m.power : 0,
+          accuracy: m.accuracy > 0 ? m.accuracy : 0,
+          pp: Math.max(0, maxPp - pm.ppUsed),
+          maxPp: maxPp,
+          effectiveness: effectiveness,
+          damageText: damageText
+        };
+      });
+      return { playerName: player.getNameToRender(), playerSpd: pSpd, speedCompare: speedCompare, moves: moves };
+    });
+
+    return {
+      name: enemy.getNameToRender(),
+      speciesId: enemy.species ? enemy.species.speciesId : 0,
+      level: enemy.level,
+      hp: enemy.hp,
+      maxHp: enemy.getMaxHp(),
+      hpPct: Math.round(enemy.getHpRatio(true) * 100),
+      isBoss: Boolean(enemy.isBoss && enemy.isBoss()),
+      bossSegments: (enemy.isBoss && enemy.isBoss()) ? enemy.bossSegments : 0,
+      bossShields: (enemy.isBoss && enemy.isBoss()) ? enemy.bossSegmentIndex : 0,
+      isShiny: Boolean(enemy.isShiny && enemy.isShiny()),
+      variant: enemy.variant || 0,
+      isFused: Boolean(enemy.isFusion && enemy.isFusion()),
+      isTera: Boolean(enemy.isTerastallized),
+      teraType: typeName(enemy.getTeraType ? enemy.getTeraType() : -1),
+      types: enemy.getTypes({ returnOriginalTypesIfStellar: true }).map(typeName),
+      status: statusShort(enemy.status && enemy.status.effect),
+      ability: revealed ? (enemy.getAbility().name || "Unknown") : "Unrevealed",
+      abilityRevealed: revealed,
+      possibleAbilities: [],
+      nature: NATURES[enemy.getNature ? enemy.getNature() : 0] || "Hardy",
+      baseCatchRate: (enemy.species && enemy.species.catchRate) ? enemy.species.catchRate : 45,
+      catchRates: computeCatchRates(scene, enemy, isTrainer, activeEnemyCount),
+      effectiveStats: {
+        atk: enemy.getEffectiveStat ? enemy.getEffectiveStat(1) : 0,
+        def: enemy.getEffectiveStat ? enemy.getEffectiveStat(2) : 0,
+        spAtk: enemy.getEffectiveStat ? enemy.getEffectiveStat(3) : 0,
+        spDef: enemy.getEffectiveStat ? enemy.getEffectiveStat(4) : 0,
+        spd: effSpd
+      },
+      statStages: getStatStages(enemy),
+      caught: caught,
+      typeChart: typeChart,
+      playerMatchups: playerMatchups
+    };
+  }
+
+  function serializePartyMember(p, activeIds) {
+    var chart = computeTypeChart(p, true);
+    return {
+      name: p.getNameToRender(),
+      speciesId: p.species ? p.species.speciesId : 0,
+      level: p.level,
+      hp: p.hp,
+      maxHp: p.getMaxHp(),
+      hpPct: Math.round(p.getHpRatio(true) * 100),
+      isFainted: Boolean(p.isFainted && p.isFainted()),
+      isActive: Boolean(activeIds[p.id]),
+      isShiny: Boolean(p.isShiny && p.isShiny()),
+      isFused: Boolean(p.isFusion && p.isFusion()),
+      isTera: Boolean(p.isTerastallized),
+      teraType: typeName(p.getTeraType ? p.getTeraType() : -1),
+      types: p.getTypes({ returnOriginalTypesIfStellar: true }).map(typeName),
+      status: statusShort(p.status && p.status.effect),
+      ability: p.getAbility ? p.getAbility().name : "",
+      passiveAbility: p.getPassiveAbility ? p.getPassiveAbility().name : "",
+      hasPassive: Boolean(p.hasPassive && p.hasPassive()),
+      nature: NATURES[p.getNature ? p.getNature() : 0] || "Hardy",
+      stats: {
+        hp: p.getMaxHp(),
+        atk: p.getStat(1),
+        def: p.getStat(2),
+        spAtk: p.getStat(3),
+        spDef: p.getStat(4),
+        spd: p.getStat(5)
+      },
+      statStages: getStatStages(p),
+      moves: serializeMoves(p),
+      heldItems: serializeHeldItems(p),
+      quadWeak: chart.quadWeak,
+      weak: chart.weak
+    };
+  }
+
+  var lastPayloadJson = "";
+  var sentGraphWithSpecies = false;
+  var lastGraphTimeOfDay = null;
+
+  function buildSnapshot() {
+    var scene = window.__pkrScene;
+    if (!scene) return null;
+
+    var arena = scene.arena;
+    var timeOfDay = (arena && arena.getTimeOfDay) ? arena.getTimeOfDay() : 1;
+    var biomeId = (arena && typeof arena.biomeId === "number") ? arena.biomeId : 0;
+
+    var biomeGraph = undefined;
+    var hasBiomes = Boolean(window.__pkrBiomes && window.__pkrBiomes.size > 0);
+    var hasSpecies = Boolean(window.__pkrSpecies);
+    if (hasBiomes && (!sentGraphWithSpecies || lastGraphTimeOfDay !== timeOfDay)) {
+      var g = buildBiomeGraph(timeOfDay);
+      if (g.length > 0) {
+        biomeGraph = g;
+        lastGraphTimeOfDay = timeOfDay;
+        if (hasSpecies) sentGraphWithSpecies = true;
+      }
+    }
+
+    var currentBattle = scene.currentBattle;
+    var isTitle = Boolean(window.gameInfo && window.gameInfo.gameMode === "Title") || !currentBattle;
+    var hasBattle = Boolean(currentBattle && typeof currentBattle.waveIndex === "number" && !isTitle);
+
+    if (!hasBattle) {
+      return {
+        screen: isTitle ? "title" : "menu",
+        run: {
+          gameMode: "PokéRogue Live",
+          biomeId: biomeId,
+          biomeName: BIOME_NAMES[biomeId] || "Town",
+          timeOfDay: TIME_NAMES[String(timeOfDay)] || "Day"
+        },
+        battle: null,
+        shop: { active: false, rerollCost: -1, rewards: [], shopItems: [] },
+        party: [],
+        biomeGraph: biomeGraph
+      };
+    }
+
+    var party = scene.getPlayerParty ? scene.getPlayerParty() : [];
+    var activePlayers = (scene.getPlayerField ? scene.getPlayerField(true) : []).filter(function (p) { return p && !p.isFainted(); });
+    var activeEnemies = (scene.getEnemyField ? scene.getEnemyField(true) : []).filter(function (e) { return e && !e.isFainted(); });
+    var activeIds = Object.create(null);
+    for (var ai = 0; ai < activePlayers.length; ai++) activeIds[activePlayers[ai].id] = true;
+
+    var wave = currentBattle.waveIndex || 0;
+    var gm = scene.gameMode || {};
+    var isClassic = Boolean(gm.isClassic);
+    var isEndless = Boolean(gm.isEndless);
+    var isDaily = Boolean(gm.isDaily);
+    var biomeLen = gm.hasShortBiomes ? 5 : 10;
+    var waveInBiome = wave > 0 ? ((wave - 1) % biomeLen) + 1 : 0;
+
+    var luck = (window.gameInfo && typeof window.gameInfo.luck === "number" && window.gameInfo.luck >= 0)
+      ? window.gameInfo.luck : getPartyLuck(party);
+
+    var wType = arena ? (arena.weatherType || 0) : 0;
+    var tType = arena ? (arena.terrainType || 0) : 0;
+    var weather = wType ? { name: WEATHERS[wType] || "Weather", turns: (arena.weather && arena.weather.turnsLeft) || 0 } : null;
+    var terrain = tType ? { name: TERRAINS[tType] || "Terrain", turns: (arena.terrain && arena.terrain.turnsLeft) || 0 } : null;
+
+    var arenaTags = [];
+    try {
+      var tags = (arena && arena.tags) || [];
+      for (var ti = 0; ti < tags.length; ti++) {
+        var tg = tags[ti];
+        var side = tg.side === 1 ? "YOU" : tg.side === 2 ? "FOE" : "BOTH";
+        var lbl = formatLabel(tg.tagType);
+        if (lbl) arenaTags.push({ name: lbl, side: side, turns: tg.turnCount || 0 });
+      }
+    } catch (_) {}
+
+    var runModifiers = [];
+    var hasMap = false;
+    try {
+      var mods = scene.modifiers || [];
+      for (var mi = 0; mi < mods.length; mi++) {
+        var md = mods[mi];
+        if (!md || typeof md.pokemonId === "number") continue;
+        var mName = md.type && md.type.name;
+        if (mName) {
+          if (mName === "Map") hasMap = true;
+          runModifiers.push({ name: mName, count: md.getStackCount ? md.getStackCount() : (md.stackCount || 1) });
+        }
+      }
+    } catch (_) {}
+
+    var pokeballs = BALL_DEFS.map(function (b) {
+      return { type: b.type, shortName: b.shortName, count: Number((scene.pokeballCounts && scene.pokeballCounts[b.type]) || 0) };
+    });
+
+    var isTrainer = currentBattle.battleType === 1;
+    var shop = serializeShopState(scene, party);
+
+    return {
+      screen: "battle",
+      run: {
+        gameMode: gm.getName ? gm.getName() : "Run",
+        isClassic: isClassic,
+        isEndless: isEndless,
+        isDaily: isDaily,
+        wave: wave,
+        maxWaves: isClassic ? 200 : isDaily ? 50 : null,
+        waveInBiome: waveInBiome,
+        biomeLen: biomeLen,
+        money: scene.money || 0,
+        luck: luck,
+        luckTier: luckTierString(luck),
+        hasMap: hasMap,
+        biomeId: biomeId,
+        biomeName: BIOME_NAMES[biomeId] || ("Biome #" + biomeId),
+        timeOfDay: TIME_NAMES[String(timeOfDay)] || "Day",
+        nextMilestone: getNextMilestone(wave, isClassic),
+        weather: weather,
+        terrain: terrain,
+        arenaTags: arenaTags,
+        modifiers: runModifiers,
+        pokeballs: pokeballs
+      },
+      battle: {
+        isDouble: Boolean(currentBattle.double),
+        isTrainer: isTrainer,
+        isMystery: currentBattle.battleType === 3,
+        trainerName: (currentBattle.trainer && currentBattle.trainer.getNameToRender) ? currentBattle.trainer.getNameToRender() : "",
+        enemies: activeEnemies.map(function (e) { return serializeEnemy(scene, e, activePlayers, isTrainer, activeEnemies.length); })
+      },
+      shop: shop,
+      party: party.map(function (p) { return serializePartyMember(p, activeIds); }),
+      biomeGraph: biomeGraph
+    };
+  }
+
+  setInterval(function () {
+    try {
+      var snap = buildSnapshot();
+      if (!snap) return;
+      window.__lastCompanionState = snap;
+      var json = JSON.stringify(snap);
+      if (json !== lastPayloadJson) {
+        lastPayloadJson = json;
+        if (window.DuoBridge && typeof window.DuoBridge.updateState === "function") {
+          window.DuoBridge.updateState(json);
+        }
+      }
+    } catch (_) {}
+  }, 300);
+
+  console.log("[DuoHook] Installed on " + window.location.origin);
+})();

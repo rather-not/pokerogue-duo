@@ -1,0 +1,33 @@
+# PokéRogue Duo
+
+A lightweight, clean-room Android dual-screen wrapper for **live [PokéRogue](https://pokerogue.net/)** built for dual-screen Android handhelds (tested on **Retroid Pocket Duo**, Android 16).
+
+- **Top Screen (`Display 0`):** Plays live `https://pokerogue.net/` directly in a fullscreen immersive WebView — real account login, cloud saves, daily runs, events, and automatic upstream updates (~2 MB APK).
+- **Bottom Screen (`Display 2`):** Runs an edge-to-edge 4:3 AMOLED companion UI via Android's `DisplayManager` + `Presentation` (`FLAG_NOT_FOCUSABLE`, so tapping/scrolling the companion never steals physical gamepad focus from PokéRogue).
+
+## Companion Features
+- **⚔️ BATTLE:** Live enemy HP & boss shields, `4× / 2× / ½× / ¼× / 0×` type effectiveness matrix (accounting for Tera, Fusion, Inverse, Weather, and revealed ability immunities), speed comparison, **per-ball catch-rate calculator** (Poké / Great / Ultra / Rogue / Master with live bag counts and shield/double locks), move damage-range / KO previews, and a **tuned double-battle layout** (tap either enemy card to switch live 2-ally move damage previews).
+- **🛒 SHOP:** Automatically highlights and switches when entering wave rewards; displays free rewards (tier-colored), paid shop items with affordability, **TM party compatibility** (`✓ Can Learn` / `Known`), usable party targets for consumables/evo items, Poké Ball bag counts, and party HP/held-item reference.
+- **🗺️ BIOME:** Current biome & exit odds, pure-DOM 35-biome **BFS shortest-path route planner**, and time-of-day wild/boss spawn pools.
+- **🎒 PARTY:** 6-slot team overview with HP, types, ability/passive, nature, Speed, weaknesses, moves/PP, held items, and run modifiers.
+
+## Login Notes
+- **Username / Password** and **Discord OAuth** work natively in the WebView (cookies and sessions persist across launches).
+- Google OAuth blocks embedded Android WebViews (`disallowed_useragent`); if your account uses Google sign-in, link a username/password or Discord login in a regular browser first.
+
+## Building Locally
+Requires JDK 21 and Android SDK (API 36).
+
+```powershell
+$env:JAVA_HOME = "$HOME\.jabba\jdk\temurin@21"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+.\gradlew.bat assembleDebug
+```
+
+Install to a connected Android device:
+```powershell
+& "$env:ANDROID_HOME\platform-tools\adb.exe" install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+## License
+MIT License — see [LICENSE](LICENSE). Unofficial fan companion project, not affiliated with Pagefault Games, Nintendo, or The Pokémon Company.

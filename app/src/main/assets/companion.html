@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PokéRogue Duo Companion</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --surface: #131924;
+    --surface-2: #1b2434;
+    --border: #283449;
+    --text: #e8eef7;
+    --muted: #8ea0b8;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --yellow: #e3b341;
+    --orange: #f0883e;
+    --red: #f85149;
+    --purple: #bc8cff;
+    --cyan: #39c5cf;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px; overflow: hidden;
+  }
+  .app { display: flex; flex-direction: column; width: 100%; height: 100%; }
+
+  /* Top Run HUD Bar */
+  .hud {
+    display: flex; align-items: center; justify-content: space-between; gap: 5px;
+    padding: 6px 9px; background: #0f141e; border-bottom: 1px solid var(--border);
+    flex-shrink: 0; flex-wrap: nowrap; overflow: hidden;
+  }
+  .hud-left, .hud-right { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    background: var(--surface-2); border: 1px solid var(--border); white-space: nowrap;
+  }
+  .pill.wave { background: #1e2d4a; border-color: #36598f; color: #9bc5ff; }
+  .pill.biome { background: #182b24; border-color: #2c5b46; color: #7ee2b8; }
+  .pill.luck { background: #2d2240; border-color: #5b3f8c; color: #d8b8ff; }
+  .pill.map-yes { background: #1a3022; border-color: #2f7a4a; color: #5ee387; }
+  .pill.map-no { background: #261d1c; border-color: #5a3836; color: #d99b96; }
+  .pill.milestone { background: #332414; border-color: #7d5324; color: #f6c478; }
+  .pill.money { color: var(--yellow); }
+
+  /* Main Scrollable Area */
+  .content {
+    flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 7px;
+  }
+
+  /* Bottom Navigation Tabs (4 thumb-friendly buttons) */
+  .nav {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    padding: 6px 9px 8px; background: #0f141e; border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .nav-btn {
+    appearance: none; border: 1px solid var(--border); background: var(--surface);
+    color: var(--muted); border-radius: 10px; padding: 8px 4px;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.3px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .nav-btn.active { background: #1b2c48; border-color: var(--accent); color: #ffffff; }
+  .nav-btn.shop-live { border-color: #b5892b; color: #ffd866; }
+  .nav-btn.shop-live.active { background: #332710; border-color: #ffd866; color: #fff4cc; }
+  .live-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: #ffd866; display: inline-block;
+  }
+
+  /* Cards */
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 10px;
+  }
+  .card.compact { padding: 7px 8px; }
+  .card.selectable { cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+  .card.selected-target { border-color: var(--accent); background: #141e30; box-shadow: 0 0 0 1px rgba(88,166,255,0.28); }
+  .card-header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 5px; margin-bottom: 5px;
+  }
+  .section-title {
+    font-size: 10px; font-weight: 800; text-transform: uppercase;
+    letter-spacing: 0.7px; color: var(--muted); margin-bottom: 5px;
+  }
+
+  /* Pokemon Type Badges */
+  .type-badge {
+    display: inline-block; padding: 2px 5px; border-radius: 4px;
+    font-size: 9.5px; font-weight: 800; letter-spacing: 0.35px;
+    color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.6); text-transform: uppercase;
+  }
+  .t-NORMAL { background: #9099a1; }
+  .t-FIGHTING { background: #ce4069; }
+  .t-FLYING { background: #8fa8dd; }
+  .t-POISON { background: #ab6ac8; }
+  .t-GROUND { background: #d97746; }
+  .t-ROCK { background: #c7b78b; color: #1b1b1b; text-shadow: none; }
+  .t-BUG { background: #90c12c; color: #131c05; text-shadow: none; }
+  .t-GHOST { background: #5269ac; }
+  .t-STEEL { background: #5a8ea1; }
+  .t-FIRE { background: #ff9c54; color: #1d0e04; text-shadow: none; }
+  .t-WATER { background: #4d90d5; }
+  .t-GRASS { background: #63bb5b; color: #091c08; text-shadow: none; }
+  .t-ELECTRIC { background: #f3d23b; color: #1f1903; text-shadow: none; }
+  .t-PSYCHIC { background: #f97176; }
+  .t-ICE { background: #74cec0; color: #09201d; text-shadow: none; }
+  .t-DRAGON { background: #0a6dc4; }
+  .t-DARK { background: #5a5366; }
+  .t-FAIRY { background: #ec8fe6; color: #240c22; text-shadow: none; }
+  .t-STELLAR { background: linear-gradient(90deg, #ff7eb3, #65d6ff, #ffe066); color: #111; text-shadow: none; }
+  .t-UNKNOWN { background: #4e5a6b; }
+
+  /* HP Bar */
+  .hp-wrap { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .hp-track { flex: 1; height: 7px; background: #1e2636; border-radius: 999px; overflow: hidden; }
+  .hp-fill { height: 100%; border-radius: 999px; transition: width 0.2s; }
+  .hp-text { font-size: 11px; font-weight: 700; min-width: 72px; text-align: right; color: var(--text); }
+
+  /* Battle Tab */
+  .enemy-grid { display: grid; grid-template-columns: 1fr; gap: 7px; }
+  .enemy-grid.double { grid-template-columns: 1fr 1fr; }
+  .mon-name { font-size: 14px; font-weight: 800; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .tag {
+    font-size: 9.5px; font-weight: 800; padding: 1px 5px; border-radius: 4px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    white-space: nowrap;
+  }
+  .tag.boss { background: #3f1826; border-color: #a33359; color: #ff94b7; }
+  .tag.shiny { background: #3a3010; border-color: #c29b27; color: #ffe270; }
+  .tag.new { background: #163322; border-color: #369e5c; color: #7ef2a6; }
+  .tag.caught { background: #192538; border-color: #365687; color: #8cbcff; }
+  .tag.tera { background: #262040; border-color: #7c62d6; color: #cbbdff; }
+  .tag.faster { background: #143320; border-color: #2f8f52; color: #67eb96; }
+  .tag.slower { background: #3b191b; border-color: #a1343a; color: #ff8e94; }
+  .tag.tie { background: #332c14; border-color: #8c772b; color: #f2da7d; }
+  .tag.status { background: #3a2342; border-color: #8c4da3; color: #ebafff; }
+  .tag.target-pill { background: #1a3052; border-color: var(--accent); color: #9bc5ff; }
+
+  .meta-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 3px; font-size: 11px; color: var(--muted); }
+  .meta-row strong { color: var(--text); }
+
+  /* Catch Rate Strip */
+  .catch-strip {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 6px;
+  }
+  .ball-pill {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
+    padding: 3px 4px; text-align: center; display: flex; flex-direction: column; gap: 1px;
+  }
+  .ball-pill.zero { opacity: 0.42; }
+  .ball-pill.locked { opacity: 0.55; border-style: dashed; }
+  .ball-top { font-size: 9.5px; font-weight: 800; color: var(--muted); display: flex; justify-content: center; gap: 3px; align-items: center; }
+  .ball-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+  .ball-pct { font-size: 11px; font-weight: 900; }
+  .pct-hi { color: #67eb96; }
+  .pct-mid { color: #ffd866; }
+  .pct-lo { color: #ff9c6e; }
+  .catch-note { font-size: 10px; color: var(--yellow); margin-top: 3px; }
+
+  /* Type Effectiveness Matrix */
+  .eff-matrix { display: flex; flex-direction: column; gap: 3px; margin-top: 5px; }
+  .eff-row { display: flex; align-items: flex-start; gap: 5px; }
+  .eff-label {
+    width: 30px; flex-shrink: 0; font-size: 10px; font-weight: 900; text-align: center;
+    padding: 2px 0; border-radius: 4px;
+  }
+  .eff-4x { background: #5c161b; color: #ff858d; }
+  .eff-2x { background: #4a2812; color: #ffb378; }
+  .eff-05x { background: #163325; color: #78e3ab; }
+  .eff-025x { background: #13303d; color: #7cd4f5; }
+  .eff-0x { background: #262a36; color: #9ea8bd; }
+  .eff-pills { display: flex; flex-wrap: wrap; gap: 3px; }
+
+  /* Moves Matchup Table */
+  .allies-matchup-grid { display: grid; grid-template-columns: 1fr; gap: 7px; }
+  .allies-matchup-grid.two-allies { grid-template-columns: 1fr 1fr; }
+  .moves-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 4px; }
+  .moves-grid.stacked { grid-template-columns: 1fr; }
+  .move-box {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 7px; padding: 4px 7px; display: flex; flex-direction: column; gap: 2px;
+  }
+  .move-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .move-name { font-weight: 700; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .move-bot { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 10px; color: var(--muted); }
+  .dmg-pill {
+    font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 4px;
+    background: #1d2a42; color: #9ac5ff; white-space: nowrap;
+  }
+  .dmg-pill.ko { background: #163b22; color: #6ef09a; }
+  .dmg-pill.shield { background: #3f2d11; color: #ffd070; }
+  .dmg-pill.immune { background: #2a2d38; color: #8c96ab; }
+
+  .field-strip { display: flex; flex-wrap: wrap; gap: 5px; }
+
+  /* Shop / Reward Helper Tab */
+  .shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .shop-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-left-width: 4px;
+    border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .tier-COMMON { border-left-color: #d0d7e2; }
+  .tier-GREAT { border-left-color: #58a6ff; }
+  .tier-ULTRA { border-left-color: #f0c43e; }
+  .tier-ROGUE { border-left-color: #f85149; }
+  .tier-MASTER { border-left-color: #bc8cff; }
+  .tier-LUXURY { border-left-color: #ffde6a; }
+  .shop-title { font-size: 12px; font-weight: 800; display: flex; justify-content: space-between; gap: 5px; align-items: center; }
+  .shop-desc { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+  .cost-ok { color: #ffd866; font-size: 11px; font-weight: 800; white-space: nowrap; }
+  .cost-no { color: #ff7b72; font-size: 11px; font-weight: 800; white-space: nowrap; }
+  .compat-row { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+  .compat-chip {
+    font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px;
+    background: #143320; border: 1px solid #2d7d4b; color: #79f2a4;
+  }
+  .compat-chip.known { background: #212836; border-color: #3a465c; color: #8ea0b8; }
+
+  /* Biome Map Tab */
+  .biome-exits { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 6px; }
+  .exit-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 9px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+  }
+  .exit-card.selected { border-color: var(--accent); background: #1a2a42; }
+  .exit-name { font-weight: 700; font-size: 12px; }
+  .exit-pct { font-size: 11px; font-weight: 800; color: var(--green); }
+  .exit-pct.rare { color: var(--yellow); }
+
+  .route-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .route-picker-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 5px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border);
+  }
+  .picker-btn {
+    appearance: none; background: var(--surface-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 6px 7px;
+    font-size: 11px; font-weight: 700; text-align: left; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .picker-btn.selected { border-color: var(--accent); background: #1a2a42; color: #9ecbff; }
+  .route-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+  .route-node {
+    padding: 3px 7px; border-radius: 6px; background: var(--surface-2);
+    border: 1px solid var(--border); font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .route-node.current { border-color: var(--green); color: #82f0a9; }
+  .route-node.target { border-color: var(--accent); color: #9ecbff; }
+  .route-arrow { color: var(--muted); font-size: 11px; font-weight: 700; }
+
+  .pool-tier { margin-top: 5px; }
+  .pool-label { font-size: 10px; font-weight: 800; text-transform: uppercase; margin-bottom: 2px; }
+  .tier-common { color: #b7c4d6; }
+  .tier-uncommon { color: #7ee2b8; }
+  .tier-rare { color: #7eb8ff; }
+  .tier-super { color: #d59eff; }
+  .tier-ultra { color: #ffd866; }
+  .pool-list { font-size: 11px; color: var(--text); line-height: 1.4; }
+
+  /* Party Tab */
+  .party-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .party-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 7px 9px;
+  }
+  .party-card.active-mon { border-color: var(--accent); background: #141d2e; }
+  .party-card.fainted { opacity: 0.55; }
+  .mini-moves { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-top: 4px; }
+  .mini-move {
+    background: var(--surface-2); border-radius: 4px; padding: 2px 5px;
+    font-size: 10px; display: flex; justify-content: space-between; gap: 3px;
+    border-left: 3px solid var(--border);
+  }
+  .items-row { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+  .item-chip {
+    font-size: 10px; padding: 1px 5px; border-radius: 4px;
+    background: #1b2230; border: 1px solid #2b364a; color: #c7d4e8;
+  }
+
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px; color: var(--muted); gap: 8px;
+  }
+  .empty-title { font-size: 17px; font-weight: 800; color: var(--text); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="hud" id="hud">
+    <div class="hud-left">
+      <span class="pill wave" id="hud-wave">PokéRogue Duo</span>
+      <span class="pill biome" id="hud-biome">Waiting…</span>
+    </div>
+    <div class="hud-right" id="hud-right"></div>
+  </div>
+
+  <div class="content" id="content">
+    <div class="empty-state">
+      <div class="empty-title">PokéRogue Duo Companion</div>
+      <div>Waiting for game state from primary screen…</div>
+      <div style="font-size:11px">Start or continue a run to see live Battle/Type charts, Catch Rates, Shop Helper, Biome Routing, and Party stats.</div>
+    </div>
+  </div>
+
+  <div class="nav">
+    <button class="nav-btn active" data-tab="battle">⚔️ BATTLE</button>
+    <button class="nav-btn" data-tab="shop" id="nav-shop">🛒 SHOP</button>
+    <button class="nav-btn" data-tab="biome">🗺️ BIOME</button>
+    <button class="nav-btn" data-tab="party">🎒 PARTY</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var state = null;
+  var biomeGraph = [];
+  var biomeById = Object.create(null);
+  var activeTab = "battle";
+  var selectedBiomeId = null;
+  var targetBiomeId = null;
+  var routePickerOpen = false;
+  var selectedEnemyIdx = 0;
+  var wasShopActive = false;
+
+  var TYPE_HEX = {
+    NORMAL: "#9099a1", FIGHTING: "#ce4069", FLYING: "#8fa8dd", POISON: "#ab6ac8",
+    GROUND: "#d97746", ROCK: "#c7b78b", BUG: "#90c12c", GHOST: "#5269ac",
+    STEEL: "#5a8ea1", FIRE: "#ff9c54", WATER: "#4d90d5", GRASS: "#63bb5b",
+    ELECTRIC: "#f3d23b", PSYCHIC: "#f97176", ICE: "#74cec0", DRAGON: "#0a6dc4",
+    DARK: "#5a5366", FAIRY: "#ec8fe6", STELLAR: "#65d6ff", UNKNOWN: "#4e5a6b"
+  };
+
+  var BALL_HEX = {
+    0: "#e04747", // Poke
+    1: "#4d90d5", // Great
+    2: "#e3b341", // Ultra
+    3: "#d93b55", // Rogue
+    4: "#bc8cff"  // Master
+  };
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function typeBadge(t) {
+    var k = String(t || "UNKNOWN").toUpperCase();
+    return '<span class="type-badge t-' + esc(k) + '">' + esc(k) + '</span>';
+  }
+
+  function hpColor(pct) {
+    if (pct > 50) return "#3fb950";
+    if (pct > 20) return "#e3b341";
+    return "#f85149";
+  }
+
+  function pctClass(pct) {
+    if (pct >= 80) return "pct-hi";
+    if (pct >= 40) return "pct-mid";
+    return "pct-lo";
+  }
+
+  function effLabel(m) {
+    if (m === 0) return { text: "0×", cls: "immune" };
+    if (m >= 4) return { text: "4×", cls: "ko" };
+    if (m >= 2) return { text: "2×", cls: "ko" };
+    if (m <= 0.25) return { text: "¼×", cls: "" };
+    if (m < 1) return { text: "½×", cls: "" };
+    return { text: "1×", cls: "" };
+  }
+
+  function findShortestPath(startId, goalId) {
+    if (startId == null || goalId == null || !biomeById[startId] || !biomeById[goalId]) return null;
+    if (startId === goalId) return [{ id: startId, chancePct: 100 }];
+    var queue = [[{ id: startId, chancePct: 100 }]];
+    var visited = Object.create(null);
+    visited[startId] = true;
+    while (queue.length > 0) {
+      var path = queue.shift();
+      var last = path[path.length - 1].id;
+      var node = biomeById[last];
+      if (!node || !node.links) continue;
+      for (var i = 0; i < node.links.length; i++) {
+        var lk = node.links[i];
+        if (visited[lk.toId]) continue;
+        var nextPath = path.concat([{ id: lk.toId, chancePct: lk.chancePct }]);
+        if (lk.toId === goalId) return nextPath;
+        visited[lk.toId] = true;
+        queue.push(nextPath);
+      }
+    }
+    return null;
+  }
+
+  function syncNavUI() {
+    var shopActive = Boolean(state && state.shop && state.shop.active);
+    var btns = document.querySelectorAll(".nav-btn[data-tab]");
+    for (var i = 0; i < btns.length; i++) {
+      var tab = btns[i].getAttribute("data-tab");
+      btns[i].classList.toggle("active", tab === activeTab);
+      if (tab === "shop") {
+        btns[i].classList.toggle("shop-live", shopActive);
+        btns[i].innerHTML = shopActive ? '<span class="live-dot"></span> 🛒 SHOP' : '🛒 SHOP';
+      }
+    }
+  }
+
+  function renderHud() {
+    var waveEl = document.getElementById("hud-wave");
+    var biomeEl = document.getElementById("hud-biome");
+    var rightEl = document.getElementById("hud-right");
+    if (!state || !state.run) return;
+    var r = state.run;
+
+    if (state.screen === "battle") {
+      waveEl.textContent = (r.isClassic ? "Classic " : r.isEndless ? "Endless " : r.gameMode + " ")
+        + "W" + r.wave + (r.maxWaves ? "/" + r.maxWaves : "");
+      biomeEl.textContent = r.biomeName + " (" + r.waveInBiome + "/" + r.biomeLen + ")";
+      var pills = [];
+      if (r.nextMilestone) {
+        var msTxt = r.nextMilestone.inWaves === 0
+          ? "NOW: " + r.nextMilestone.label
+          : r.nextMilestone.label + " in " + r.nextMilestone.inWaves + "w";
+        pills.push('<span class="pill milestone">' + esc(msTxt) + '</span>');
+      }
+      pills.push('<span class="pill ' + (r.hasMap ? 'map-yes' : 'map-no') + '">' + (r.hasMap ? 'MAP ✓' : 'NO MAP') + '</span>');
+      pills.push('<span class="pill luck">LUCK ' + esc(r.luckTier) + '</span>');
+      pills.push('<span class="pill money">₽' + Number(r.money || 0).toLocaleString() + '</span>');
+      rightEl.innerHTML = pills.join("");
+    } else {
+      waveEl.textContent = r.gameMode || "PokéRogue Duo";
+      biomeEl.textContent = r.biomeName || "Ready";
+      rightEl.innerHTML = '<span class="pill">Duo V2</span>';
+    }
+  }
+
+  function renderStagePills(stages) {
+    if (!stages) return "";
+    var out = [];
+    for (var k in stages) {
+      var v = stages[k];
+      if (!v) continue;
+      var color = v > 0 ? "#67eb96" : "#ff8e94";
+      out.push('<span class="tag" style="color:' + color + '">' + (v > 0 ? "+" : "") + v + " " + esc(k) + '</span>');
+    }
+    return out.join("");
+  }
+
+  function renderEffMatrix(tc, compact) {
+    if (!tc) return "";
+    var rows = [
+      { lbl: "4×", cls: "eff-4x", list: tc.quadWeak },
+      { lbl: "2×", cls: "eff-2x", list: tc.weak },
+      { lbl: "½×", cls: "eff-05x", list: tc.resist },
+      { lbl: "¼×", cls: "eff-025x", list: tc.quadResist },
+      { lbl: "0×", cls: "eff-0x", list: tc.immune }
+    ];
+    var html = '<div class="eff-matrix">';
+    for (var i = 0; i < rows.length; i++) {
+      if (!rows[i].list || rows[i].list.length === 0) continue;
+      if (compact && rows[i].lbl === "½×" && rows[i].list.length > 6) {
+        // Keep compact double-battle cards crisp while still showing all weaknesses/immunities
+        html += '<div class="eff-row"><span class="eff-label ' + rows[i].cls + '">' + rows[i].lbl + '</span>'
+          + '<div class="eff-pills">' + rows[i].list.map(typeBadge).join("") + '</div></div>';
+        continue;
+      }
+      html += '<div class="eff-row"><span class="eff-label ' + rows[i].cls + '">' + rows[i].lbl + '</span>'
+        + '<div class="eff-pills">' + rows[i].list.map(typeBadge).join("") + '</div></div>';
+    }
+    if (tc.abilityNotes && tc.abilityNotes.length > 0) {
+      html += '<div class="meta-row" style="color:#ffd070">⚡ ' + tc.abilityNotes.map(esc).join(" · ") + '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function renderCatchStrip(enemy, compact) {
+    if (!enemy.catchRates || enemy.catchRates.length === 0) return "";
+    var blockedMsg = null;
+    var items = [];
+    for (var i = 0; i < enemy.catchRates.length; i++) {
+      var br = enemy.catchRates[i];
+      if (br.blocked && !blockedMsg) blockedMsg = br.blocked;
+      var cls = "ball-pill" + (br.count <= 0 ? " zero" : "") + (br.blocked ? " locked" : "");
+      var pctText = br.blocked ? ("🔒" + br.chancePct + "%") : (br.chancePct + "%");
+      items.push('<div class="' + cls + '">'
+        + '<div class="ball-top"><span class="ball-dot" style="background:' + (BALL_HEX[br.type] || '#999') + '"></span>'
+        + esc(compact ? br.shortName.slice(0, 3) : br.shortName) + ' ×' + br.count + '</div>'
+        + '<div class="ball-pct ' + pctClass(br.chancePct) + '">' + pctText + '</div>'
+        + '</div>');
+    }
+    var note = blockedMsg
+      ? '<div class="catch-note">⚠ ' + esc(blockedMsg === "Shields" ? "Break boss shields first (Master Ball bypasses)" : "KO 1 foe before throwing a Poké Ball") + '</div>'
+      : '';
+    return '<div class="catch-strip">' + items.join("") + '</div>' + note;
+  }
+
+  function renderMoveMatchupSection(enemy) {
+    if (!enemy || !enemy.playerMatchups || enemy.playerMatchups.length === 0) return "";
+    var multiAllies = enemy.playerMatchups.length > 1;
+    var html = '<div class="allies-matchup-grid' + (multiAllies ? ' two-allies' : '') + '">';
+    for (var pIdx = 0; pIdx < enemy.playerMatchups.length; pIdx++) {
+      var pm = enemy.playerMatchups[pIdx];
+      var cls = pm.speedCompare === "FASTER" ? "faster" : pm.speedCompare === "SLOWER" ? "slower" : "tie";
+      var lbl = pm.speedCompare === "FASTER" ? "FASTER" : pm.speedCompare === "SLOWER" ? "SLOWER" : "TIE";
+      html += '<div class="card compact">'
+        + '<div class="card-header" style="margin-bottom:4px">'
+        +   '<div class="section-title" style="margin:0">' + esc(pm.playerName) + ' → ' + esc(enemy.name) + '</div>'
+        +   '<span class="tag ' + cls + '">' + lbl + ' (' + pm.playerSpd + 'v' + enemy.effectiveStats.spd + ')</span>'
+        + '</div>'
+        + '<div class="moves-grid' + (multiAllies ? ' stacked' : '') + '">';
+      for (var mIdx = 0; mIdx < pm.moves.length; mIdx++) {
+        var mv = pm.moves[mIdx];
+        var ef = effLabel(mv.effectiveness);
+        var dmgCls = "";
+        if (mv.damageText === "OHKO" || mv.damageText === "2HKO") dmgCls = "ko";
+        else if (mv.damageText === "Breaks Shield") dmgCls = "shield";
+        else if (mv.effectiveness === 0) dmgCls = "immune";
+
+        var rightBadge = mv.category === "STA"
+          ? '<span class="dmg-pill">STATUS</span>'
+          : '<span class="dmg-pill ' + dmgCls + '">' + esc(mv.damageText || ef.text) + (mv.damageText && mv.effectiveness !== 1 ? ' · ' + ef.text : '') + '</span>';
+
+        html += '<div class="move-box" style="border-left:3px solid ' + (TYPE_HEX[mv.type] || '#444') + '">'
+          + '<div class="move-top"><span class="move-name">' + esc(mv.name) + '</span>' + rightBadge + '</div>'
+          + '<div class="move-bot"><span>' + esc(mv.type) + ' · ' + esc(mv.category) + (mv.power ? ' · ' + mv.power + 'pw' : '') + '</span><span>PP ' + mv.pp + '/' + mv.maxPp + '</span></div>'
+          + '</div>';
+      }
+      html += '</div></div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function renderBattleTab() {
+    if (!state || state.screen !== "battle" || !state.battle) {
+      return '<div class="empty-state">'
+        + '<div class="empty-title">No Active Battle</div>'
+        + '<div>Start or continue a run on the top screen.</div>'
+        + '<div style="font-size:11px">Tip: Browse the <b>BIOME</b> tab anytime to plan routes and inspect spawn pools.</div>'
+        + '</div>';
+    }
+
+    var b = state.battle;
+    var r = state.run;
+    var parts = [];
+
+    // Active Field Effects Strip
+    var fieldPills = [];
+    if (r.weather) {
+      fieldPills.push('<span class="pill" style="color:#7cd4f5">☀ ' + esc(r.weather.name) + (r.weather.turns > 0 ? ' (' + r.weather.turns + 't)' : '') + '</span>');
+    }
+    if (r.terrain) {
+      fieldPills.push('<span class="pill" style="color:#7ee2b8">🌿 ' + esc(r.terrain.name) + (r.terrain.turns > 0 ? ' (' + r.terrain.turns + 't)' : '') + '</span>');
+    }
+    if (r.arenaTags && r.arenaTags.length > 0) {
+      for (var t = 0; t < r.arenaTags.length; t++) {
+        var tg = r.arenaTags[t];
+        fieldPills.push('<span class="pill">' + esc(tg.side) + ': ' + esc(tg.name) + (tg.turns > 0 ? ' (' + tg.turns + 't)' : '') + '</span>');
+      }
+    }
+    if (b.isTrainer && b.trainerName) {
+      fieldPills.unshift('<span class="pill milestone">🧢 ' + esc(b.trainerName) + '</span>');
+    } else if (b.isMystery) {
+      fieldPills.unshift('<span class="pill luck">❓ Mystery Encounter</span>');
+    }
+    if (fieldPills.length > 0) {
+      parts.push('<div class="field-strip">' + fieldPills.join("") + '</div>');
+    }
+
+    if (!b.enemies || b.enemies.length === 0) {
+      if (state.shop && state.shop.active) {
+        parts.push('<div class="card"><div class="meta-row">🛒 Shop / Rewards open — tap the <b>SHOP</b> tab below for TM & item compatibility!</div></div>');
+      } else {
+        parts.push('<div class="card"><div class="meta-row">Between waves — check <b>SHOP</b>, <b>BIOME</b>, or <b>PARTY</b>!</div></div>');
+      }
+      return parts.join("");
+    }
+
+    var isMultiEnemy = b.enemies.length > 1;
+    if (selectedEnemyIdx >= b.enemies.length) {
+      selectedEnemyIdx = 0;
+    }
+
+    parts.push('<div class="enemy-grid' + (isMultiEnemy ? ' double' : '') + '">');
+    for (var i = 0; i < b.enemies.length; i++) {
+      var e = b.enemies[i];
+      var isSelected = isMultiEnemy && i === selectedEnemyIdx;
+      var badges = [];
+      if (isSelected) badges.push('<span class="tag target-pill">TARGET</span>');
+      if (e.isBoss) badges.push('<span class="tag boss">BOSS' + (e.bossShields > 0 ? ' · ' + e.bossShields + '🛡' : '') + '</span>');
+      if (e.isShiny) badges.push('<span class="tag shiny">★</span>');
+      if (e.isTera) badges.push('<span class="tag tera">TERA ' + esc(e.teraType) + '</span>');
+      if (e.isFused) badges.push('<span class="tag tera">FUSED</span>');
+      if (e.status) badges.push('<span class="tag status">' + esc(e.status) + '</span>');
+      if (!b.isTrainer) {
+        badges.push(e.caught ? '<span class="tag caught">CAUGHT</span>' : '<span class="tag new">NEW DEX!</span>');
+      }
+
+      var speedBadge = "";
+      if (!isMultiEnemy && e.playerMatchups && e.playerMatchups[0]) {
+        var pm0 = e.playerMatchups[0];
+        var cls = pm0.speedCompare === "FASTER" ? "faster" : pm0.speedCompare === "SLOWER" ? "slower" : "tie";
+        var lbl = pm0.speedCompare === "FASTER" ? "YOU FASTER" : pm0.speedCompare === "SLOWER" ? "FOE FASTER" : "SPEED TIE";
+        speedBadge = '<span class="tag ' + cls + '">' + lbl + ' (' + pm0.playerSpd + ' vs ' + e.effectiveStats.spd + ')</span>';
+      }
+
+      var abilityText = e.abilityRevealed
+        ? '<strong>' + esc(e.ability) + '</strong>'
+        : (isMultiEnemy ? esc((e.possibleAbilities || []).join("/")) : 'Possible: ' + esc((e.possibleAbilities || []).join(" / ") || "Unknown"));
+
+      var cardCls = "card" + (isMultiEnemy ? " compact selectable" : "") + (isSelected ? " selected-target" : "");
+      var cardAttr = isMultiEnemy ? ' data-select-enemy="' + i + '"' : '';
+
+      parts.push('<div class="' + cardCls + '"' + cardAttr + '>'
+        + '<div class="card-header">'
+        +   '<div class="mon-name">' + esc(e.name) + ' <span style="color:var(--muted);font-size:11px">Lv.' + e.level + '</span> ' + badges.join(" ") + '</div>'
+        +   '<div style="display:flex;gap:3px;flex-shrink:0">' + e.types.map(typeBadge).join("") + '</div>'
+        + '</div>'
+        + '<div class="hp-wrap">'
+        +   '<div class="hp-track"><div class="hp-fill" style="width:' + Math.max(0, Math.min(100, e.hpPct)) + '%;background:' + hpColor(e.hpPct) + '"></div></div>'
+        +   '<div class="hp-text">' + e.hp + '/' + e.maxHp + ' (' + e.hpPct + '%)</div>'
+        + '</div>'
+        + '<div class="meta-row">'
+        +   speedBadge
+        +   '<span>Ab: ' + abilityText + '</span>'
+        +   '<span>· ' + esc(e.nature) + (isMultiEnemy ? ' · Spd <strong>' + e.effectiveStats.spd + '</strong>' : '') + '</span>'
+        + '</div>'
+        + (Object.keys(e.statStages || {}).length > 0 ? '<div class="meta-row">' + renderStagePills(e.statStages) + '</div>' : '')
+        + renderEffMatrix(e.typeChart, isMultiEnemy)
+        + renderCatchStrip(e, isMultiEnemy)
+        + '</div>');
+    }
+    parts.push('</div>');
+
+    if (isMultiEnemy) {
+      parts.push('<div class="meta-row" style="justify-content:center;font-size:10.5px">Tap either enemy card above to switch live move damage previews</div>');
+    }
+
+    // Focused Move Matchups section (single enemy or tapped double-battle target)
+    var focusedEnemy = b.enemies[selectedEnemyIdx] || b.enemies[0];
+    parts.push(renderMoveMatchupSection(focusedEnemy));
+
+    return parts.join("");
+  }
+
+  function renderShopEntryCard(item, showCost) {
+    var badges = '<span class="tag">' + esc(item.tier) + '</span>';
+    if (showCost) {
+      badges = '<span class="' + (item.affordable ? 'cost-ok' : 'cost-no') + '">₽' + Number(item.cost).toLocaleString() + '</span>';
+    }
+
+    var body = '';
+    if (item.tm) {
+      var tm = item.tm;
+      body += '<div class="meta-row" style="margin-top:0">'
+        + typeBadge(tm.type)
+        + (tm.power ? '<span>' + esc(tm.category) + ' · ' + tm.power + 'pw' + (tm.accuracy ? ' · ' + tm.accuracy + '%' : '') + ' · PP ' + tm.pp + '</span>' : '')
+        + '</div>';
+      if (!tm.power && item.description) {
+        body += '<div class="shop-desc">' + esc(item.description) + '</div>';
+      }
+      if (tm.canLearn.length > 0 || tm.alreadyKnows.length > 0) {
+        body += '<div class="compat-row">'
+          + tm.canLearn.map(function (n) { return '<span class="compat-chip">✓ ' + esc(n) + '</span>'; }).join("")
+          + tm.alreadyKnows.map(function (n) { return '<span class="compat-chip known">Known: ' + esc(n) + '</span>'; }).join("")
+          + '</div>';
+      } else {
+        body += '<div class="shop-desc" style="color:#ff9c6e">No party member can learn this TM.</div>';
+      }
+    } else {
+      if (item.description) {
+        body += '<div class="shop-desc">' + esc(item.description) + '</div>';
+      }
+      if (item.usableBy && item.usableBy.length > 0) {
+        body += '<div class="compat-row"><span style="font-size:10px;color:var(--muted);font-weight:700">Usable:</span>'
+          + item.usableBy.map(function (n) { return '<span class="compat-chip">' + esc(n) + '</span>'; }).join("")
+          + '</div>';
+      }
+    }
+
+    return '<div class="shop-card tier-' + esc(item.tier) + '">'
+      + '<div class="shop-title"><span>' + esc(item.name) + '</span>' + badges + '</div>'
+      + body
+      + '</div>';
+  }
+
+  function renderShopTab() {
+    var shop = state && state.shop;
+    var r = state && state.run;
+    var parts = [];
+
+    // Pokeball inventory strip
+    if (r && r.pokeballs && r.pokeballs.length > 0) {
+      parts.push('<div class="card compact"><div class="section-title">Poké Ball Bag</div><div class="catch-strip">'
+        + r.pokeballs.map(function (pb) {
+            return '<div class="ball-pill' + (pb.count <= 0 ? ' zero' : '') + '">'
+              + '<div class="ball-top"><span class="ball-dot" style="background:' + (BALL_HEX[pb.type] || '#999') + '"></span>' + esc(pb.shortName) + '</div>'
+              + '<div class="ball-pct" style="color:var(--text)">×' + pb.count + '</div>'
+              + '</div>';
+          }).join("")
+        + '</div></div>');
+    }
+
+    if (!shop || !shop.active) {
+      parts.push('<div class="card"><div class="empty-state" style="padding:18px 10px">'
+        + '<div class="empty-title" style="font-size:15px">Shop / Reward Helper Ready</div>'
+        + '<div>When you finish a wave and enter the reward screen, this tab automatically lights up with TM compatibility, usable targets, and affordability.</div>'
+        + '</div></div>');
+    } else {
+      if (shop.rewards && shop.rewards.length > 0) {
+        parts.push('<div class="card compact"><div class="card-header" style="margin-bottom:5px">'
+          + '<div class="section-title" style="margin:0">🎁 Free Wave Rewards (' + shop.rewards.length + ')</div>'
+          + (shop.rerollCost >= 0 ? '<span class="pill money">Reroll: ₽' + Number(shop.rerollCost).toLocaleString() + '</span>' : '')
+          + '</div><div class="shop-grid">'
+          + shop.rewards.map(function (it) { return renderShopEntryCard(it, false); }).join("")
+          + '</div></div>');
+      }
+      if (shop.shopItems && shop.shopItems.length > 0) {
+        parts.push('<div class="card compact"><div class="section-title">🛒 Buyable Shop Items (' + shop.shopItems.length + ')</div>'
+          + '<div class="shop-grid">'
+          + shop.shopItems.map(function (it) { return renderShopEntryCard(it, true); }).join("")
+          + '</div></div>');
+      }
+    }
+
+    // Quick party held-item & HP reference right inside Shop tab
+    if (state && state.party && state.party.length > 0) {
+      parts.push('<div class="card compact"><div class="section-title">Party HP & Held Items Reference</div><div class="shop-grid">'
+        + state.party.map(function (p) {
+            var items = (p.heldItems && p.heldItems.length > 0)
+              ? p.heldItems.map(function (it) { return '<span class="item-chip">' + esc(it.name) + (it.count > 1 ? ' ×' + it.count : '') + '</span>'; }).join("")
+              : '<span style="font-size:10px;color:var(--muted)">No held items</span>';
+            return '<div class="move-box" style="padding:5px 7px">'
+              + '<div class="move-top"><span class="move-name">' + esc(p.name) + ' <span style="color:var(--muted);font-weight:600">Lv.' + p.level + '</span></span>'
+              + '<span style="font-size:10px;font-weight:800;color:' + hpColor(p.hpPct) + '">' + p.hp + '/' + p.maxHp + (p.status ? ' · ' + esc(p.status) : '') + '</span></div>'
+              + '<div class="items-row">' + items + '</div>'
+              + '</div>';
+          }).join("")
+        + '</div></div>');
+    }
+
+    return parts.join("");
+  }
+
+  function renderBiomeTab() {
+    if (!biomeGraph || biomeGraph.length === 0) {
+      return '<div class="empty-state"><div class="empty-title">Loading Biome Data…</div><div>Biome links & spawn pools will appear once PokéRogue initializes.</div></div>';
+    }
+
+    var currentId = (state && state.run && state.run.biomeId != null) ? state.run.biomeId : 0;
+    if (selectedBiomeId == null || !biomeById[selectedBiomeId]) {
+      selectedBiomeId = currentId;
+    }
+    var curNode = biomeById[currentId] || biomeGraph[0];
+    var selNode = biomeById[selectedBiomeId] || curNode;
+    var r = (state && state.run) || {};
+
+    var html = [];
+
+    html.push('<div class="card">');
+    html.push('<div class="card-header">'
+      + '<div class="mon-name">📍 ' + esc(curNode.name) + '</div>'
+      + '<div style="display:flex;gap:5px">'
+      +   (r.timeOfDay ? '<span class="pill">' + esc(r.timeOfDay) + '</span>' : '')
+      +   '<span class="pill ' + (r.hasMap ? 'map-yes' : 'map-no') + '">' + (r.hasMap ? 'MAP: Choose Exit' : 'NO MAP: Random Exit') + '</span>'
+      + '</div></div>');
+
+    html.push('<div class="section-title">Next Reachable Biomes (tap to inspect spawns)</div>');
+    if (curNode.links && curNode.links.length > 0) {
+      html.push('<div class="biome-exits">');
+      for (var i = 0; i < curNode.links.length; i++) {
+        var lk = curNode.links[i];
+        var dest = biomeById[lk.toId];
+        if (!dest) continue;
+        var isSel = dest.id === selectedBiomeId;
+        html.push('<div class="exit-card' + (isSel ? ' selected' : '') + '" data-select-biome="' + dest.id + '">'
+          + '<span class="exit-name">→ ' + esc(dest.name) + '</span>'
+          + '<span class="exit-pct' + (lk.chancePct < 100 ? ' rare' : '') + '">' + lk.chancePct + '%</span>'
+          + '</div>');
+      }
+      html.push('</div>');
+    } else {
+      html.push('<div class="meta-row">End of biome loop / random transition.</div>');
+    }
+    html.push('</div>');
+
+    html.push('<div class="card">');
+    html.push('<div class="section-title">Shortest Path Planner (from ' + esc(curNode.name) + ')</div>');
+    var targetLabel = (targetBiomeId != null && biomeById[targetBiomeId])
+      ? '🎯 Target: ' + esc(biomeById[targetBiomeId].name) + ' ▾'
+      : '🎯 Choose Destination Biome… ▾';
+    html.push('<div class="route-controls">'
+      + '<button class="nav-btn' + (routePickerOpen ? ' active' : '') + '" style="flex:1;padding:6px 10px" data-toggle-picker="1">' + targetLabel + '</button>'
+      + (targetBiomeId != null ? '<button class="nav-btn" style="padding:6px 10px" data-clear-target="1">Clear</button>' : '')
+      + '<button class="nav-btn" style="padding:6px 10px" data-select-biome="' + curNode.id + '">Current</button>'
+      + '</div>');
+
+    if (routePickerOpen) {
+      html.push('<div class="route-picker-grid">');
+      var sortedBiomes = biomeGraph.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+      for (var bi = 0; bi < sortedBiomes.length; bi++) {
+        var bn = sortedBiomes[bi];
+        html.push('<button class="picker-btn' + (targetBiomeId === bn.id ? ' selected' : '') + '" data-pick-target="' + bn.id + '">' + esc(bn.name) + '</button>');
+      }
+      html.push('</div>');
+    }
+
+    if (targetBiomeId != null) {
+      var path = findShortestPath(curNode.id, targetBiomeId);
+      if (path && path.length > 0) {
+        html.push('<div class="route-path">');
+        for (var p = 0; p < path.length; p++) {
+          var step = path[p];
+          var bNode = biomeById[step.id];
+          if (p > 0) {
+            html.push('<span class="route-arrow">→' + (step.chancePct < 100 ? ' (' + step.chancePct + '%)' : '') + '</span>');
+          }
+          var cls = p === 0 ? " current" : (p === path.length - 1 ? " target" : "");
+          html.push('<span class="route-node' + cls + '" data-select-biome="' + step.id + '">' + esc(bNode ? bNode.name : step.id) + '</span>');
+        }
+        html.push('</div>');
+      } else {
+        html.push('<div class="meta-row" style="margin-top:6px;color:var(--red)">No standard biome link path found.</div>');
+      }
+    }
+    html.push('</div>');
+
+    html.push('<div class="card">');
+    html.push('<div class="card-header"><div class="mon-name">🔍 ' + esc(selNode.name) + ' Spawns</div>'
+      + '<span class="pill">' + (selNode.id === curNode.id ? 'Current' : 'Preview') + '</span></div>');
+
+    var tiers = [
+      { key: "ultraRare", lbl: "Ultra Rare Wild", cls: "tier-ultra" },
+      { key: "superRare", lbl: "Super Rare Wild", cls: "tier-super" },
+      { key: "rare", lbl: "Rare Wild", cls: "tier-rare" },
+      { key: "uncommon", lbl: "Uncommon Wild", cls: "tier-uncommon" },
+      { key: "common", lbl: "Common Wild", cls: "tier-common" },
+      { key: "bossUltraRare", lbl: "Ultra Rare Boss", cls: "tier-ultra" },
+      { key: "bossSuperRare", lbl: "Super Rare Boss", cls: "tier-super" },
+      { key: "bossRare", lbl: "Rare Boss", cls: "tier-rare" },
+      { key: "boss", lbl: "Boss Pool", cls: "tier-uncommon" }
+    ];
+    for (var ti = 0; ti < tiers.length; ti++) {
+      var list = selNode.pools && selNode.pools[tiers[ti].key];
+      if (!list || list.length === 0) continue;
+      html.push('<div class="pool-tier">'
+        + '<div class="pool-label ' + tiers[ti].cls + '">' + tiers[ti].lbl + '</div>'
+        + '<div class="pool-list">' + list.map(esc).join(", ") + '</div>'
+        + '</div>');
+    }
+    html.push('</div>');
+
+    return html.join("");
+  }
+
+  function renderPartyTab() {
+    if (!state || !state.party || state.party.length === 0) {
+      return '<div class="empty-state"><div class="empty-title">No Party Loaded</div><div>Start or continue a run to view your team, moves, held items, and run modifiers.</div></div>';
+    }
+
+    var parts = ['<div class="party-grid">'];
+    for (var i = 0; i < state.party.length; i++) {
+      var p = state.party[i];
+      var cls = "party-card" + (p.isActive ? " active-mon" : "") + (p.isFainted ? " fainted" : "");
+      var badges = [];
+      if (p.isActive) badges.push('<span class="tag faster">ACTIVE</span>');
+      if (p.isShiny) badges.push('<span class="tag shiny">★</span>');
+      if (p.isTera) badges.push('<span class="tag tera">T:' + esc(p.teraType) + '</span>');
+      if (p.status) badges.push('<span class="tag status">' + esc(p.status) + '</span>');
+
+      var weakHtml = "";
+      if ((p.quadWeak && p.quadWeak.length) || (p.weak && p.weak.length)) {
+        weakHtml = '<div class="meta-row" style="margin-top:4px">'
+          + (p.quadWeak.length ? '<span style="color:#ff858d;font-weight:800">4×:</span> ' + p.quadWeak.map(typeBadge).join(" ") : "")
+          + (p.weak.length ? '<span style="color:#ffb378;font-weight:800;margin-left:3px">2×:</span> ' + p.weak.map(typeBadge).join(" ") : "")
+          + '</div>';
+      }
+
+      var movesHtml = '<div class="mini-moves">' + (p.moves || []).map(function (m) {
+        return '<div class="mini-move" style="border-left-color:' + (TYPE_HEX[m.type] || '#444') + '">'
+          + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(m.name) + '</span>'
+          + '<span style="color:var(--muted);flex-shrink:0">' + m.pp + '/' + m.maxPp + '</span>'
+          + '</div>';
+      }).join("") + '</div>';
+
+      var itemsHtml = (p.heldItems && p.heldItems.length > 0)
+        ? '<div class="items-row">' + p.heldItems.map(function (it) {
+            return '<span class="item-chip">' + esc(it.name) + (it.count > 1 ? ' ×' + it.count : '') + '</span>';
+          }).join("") + '</div>'
+        : '';
+
+      parts.push('<div class="' + cls + '">'
+        + '<div class="card-header" style="margin-bottom:3px">'
+        +   '<div class="mon-name" style="font-size:13px">' + esc(p.name) + ' <span style="color:var(--muted);font-size:11px">Lv.' + p.level + '</span> ' + badges.join(" ") + '</div>'
+        +   '<div style="display:flex;gap:2px">' + p.types.map(typeBadge).join("") + '</div>'
+        + '</div>'
+        + '<div class="hp-wrap">'
+        +   '<div class="hp-track"><div class="hp-fill" style="width:' + Math.max(0, Math.min(100, p.hpPct)) + '%;background:' + hpColor(p.hpPct) + '"></div></div>'
+        +   '<div class="hp-text" style="min-width:68px">' + p.hp + '/' + p.maxHp + '</div>'
+        + '</div>'
+        + '<div class="meta-row">'
+        +   '<span><strong>' + esc(p.ability) + '</strong>' + (p.hasPassive ? ' + <em>' + esc(p.passiveAbility) + '</em>' : '') + '</span>'
+        +   '<span>· ' + esc(p.nature) + ' · Spd <strong>' + p.stats.spd + '</strong></span>'
+        + '</div>'
+        + weakHtml
+        + movesHtml
+        + itemsHtml
+        + '</div>');
+    }
+    parts.push('</div>');
+
+    var mods = state.run && state.run.modifiers;
+    if (mods && mods.length > 0) {
+      parts.push('<div class="card"><div class="section-title">Run Modifiers & Charms</div><div class="items-row">'
+        + mods.map(function (m) {
+            return '<span class="item-chip" style="border-color:#3a4b68;color:#d6e4fa">' + esc(m.name) + (m.count > 1 ? ' ×' + m.count : '') + '</span>';
+          }).join("")
+        + '</div></div>');
+    }
+
+    return parts.join("");
+  }
+
+  function render() {
+    renderHud();
+    syncNavUI();
+    var content = document.getElementById("content");
+    if (activeTab === "battle") {
+      content.innerHTML = renderBattleTab();
+    } else if (activeTab === "shop") {
+      content.innerHTML = renderShopTab();
+    } else if (activeTab === "biome") {
+      content.innerHTML = renderBiomeTab();
+    } else {
+      content.innerHTML = renderPartyTab();
+    }
+  }
+
+  document.addEventListener("click", function (ev) {
+    var tabBtn = ev.target.closest("[data-tab]");
+    if (tabBtn) {
+      activeTab = tabBtn.getAttribute("data-tab");
+      render();
+      return;
+    }
+    var enemyCard = ev.target.closest("[data-select-enemy]");
+    if (enemyCard) {
+      selectedEnemyIdx = Number(enemyCard.getAttribute("data-select-enemy"));
+      render();
+      return;
+    }
+    if (ev.target.closest("[data-toggle-picker]")) {
+      routePickerOpen = !routePickerOpen;
+      render();
+      return;
+    }
+    if (ev.target.closest("[data-clear-target]")) {
+      targetBiomeId = null;
+      routePickerOpen = false;
+      render();
+      return;
+    }
+    var pickBtn = ev.target.closest("[data-pick-target]");
+    if (pickBtn) {
+      targetBiomeId = Number(pickBtn.getAttribute("data-pick-target"));
+      selectedBiomeId = targetBiomeId;
+      routePickerOpen = false;
+      render();
+      return;
+    }
+    var biomeCard = ev.target.closest("[data-select-biome]");
+    if (biomeCard) {
+      selectedBiomeId = Number(biomeCard.getAttribute("data-select-biome"));
+      render();
+    }
+  });
+
+  window.__onCompanionState = function (nextState) {
+    if (!nextState) return;
+    var prevBiomeId = state && state.run ? state.run.biomeId : null;
+    var nextShopActive = Boolean(nextState.shop && nextState.shop.active);
+
+    state = nextState;
+    if (Array.isArray(nextState.biomeGraph) && nextState.biomeGraph.length > 0) {
+      biomeGraph = nextState.biomeGraph;
+      biomeById = Object.create(null);
+      for (var i = 0; i < biomeGraph.length; i++) {
+        biomeById[biomeGraph[i].id] = biomeGraph[i];
+      }
+    }
+    if (nextState.run && nextState.run.biomeId !== prevBiomeId) {
+      selectedBiomeId = nextState.run.biomeId;
+    }
+
+    // Auto-switch between BATTLE <-> SHOP when entering/leaving wave reward screens
+    if (nextShopActive && !wasShopActive && activeTab === "battle") {
+      activeTab = "shop";
+    } else if (!nextShopActive && wasShopActive && activeTab === "shop") {
+      activeTab = "battle";
+    }
+    wasShopActive = nextShopActive;
+
+    render();
+  };
+})();
+</script>
+</body>
+</html>
