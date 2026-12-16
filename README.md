@@ -8,7 +8,7 @@ A lightweight, clean-room Android dual-screen wrapper for **live [PokéRogue](ht
 ## Companion Features
 - **⚔️ BATTLE:** Live enemy HP & boss shields, `4× / 2× / ½× / ¼× / 0×` type effectiveness matrix (accounting for Tera, Fusion, Inverse, Weather, and revealed ability immunities), speed comparison, **per-ball catch-rate calculator** (Poké / Great / Ultra / Rogue / Master with live bag counts and shield/double locks), move damage-range / KO previews, and a **tuned double-battle layout** (tap either enemy card to switch live 2-ally move damage previews).
 - **🛒 SHOP:** Automatically highlights and switches when entering wave rewards; displays free rewards (tier-colored), paid shop items with affordability, **TM party compatibility** (`✓ Can Learn` / `Known`), usable party targets for consumables/evo items, Poké Ball bag counts, and party HP/held-item reference.
-- **🗺️ BIOME:** Current biome & exit odds, pure-DOM 35-biome **BFS shortest-path route planner**, and time-of-day wild/boss spawn pools.
+- **🗺️ BIOME:** Current biome & exit odds with **live missing-Pokémon badges** (`★ NEW` uncaught starter lines, `○ EVO` missing Dex evolutions, `✓ ALL CAUGHT` — synced live to your `dexData`), pure-DOM 35-biome **BFS shortest-path route planner**, and time-of-day wild/boss spawn pools with a **Missing Only** filter.
 - **🎒 PARTY:** 6-slot team overview with HP, types, ability/passive, nature, Speed, weaknesses, moves/PP, held items, and run modifiers.
 
 ## Login Notes

@@ -533,36 +533,85 @@
     }
   }
 
-  function getSpeciesName(speciesId) {
+  function getSpeciesInfo(speciesId) {
     var sm = window.__pkrSpecies;
-    if (sm && sm[speciesId] && sm[speciesId].species && sm[speciesId].species.name) {
-      return sm[speciesId].species.name;
-    }
-    return "#" + speciesId;
+    var entry = sm && sm[speciesId];
+    var sp = entry && entry.species;
+    var name = (sp && sp.name) ? sp.name : ("#" + speciesId);
+    var rootId = speciesId;
+    try {
+      if (sp && typeof sp.getRootSpeciesId === "function") {
+        rootId = sp.getRootSpeciesId();
+      } else if (entry && entry.prevolution) {
+        var cur = speciesId;
+        var guard = 0;
+        while (sm[cur] && sm[cur].prevolution && guard++ < 5) {
+          cur = sm[cur].prevolution;
+        }
+        rootId = cur;
+      }
+    } catch (_) {}
+    return { name: name, rootId: rootId };
   }
 
-  function buildBiomeGraph(timeOfDay) {
+  function countDexCaught(scene) {
+    var count = 0;
+    try {
+      var dd = scene && scene.gameData && scene.gameData.dexData;
+      if (!dd) return -1;
+      for (var k in dd) {
+        if (dd[k] && dd[k].caughtAttr) count++;
+      }
+    } catch (_) { return -1; }
+    return count;
+  }
+
+  function buildBiomeGraph(scene, timeOfDay) {
     var bm = window.__pkrBiomes;
     if (!bm || !bm.size) return [];
 
-    function collectPool(poolByTime) {
-      if (!poolByTime) return [];
-      var seen = Object.create(null);
-      var out = [];
-      function addList(arr) {
-        if (!Array.isArray(arr)) return;
-        for (var i = 0; i < arr.length; i++) {
-          if (!seen[arr[i]]) { seen[arr[i]] = true; out.push(getSpeciesName(arr[i])); }
-        }
-      }
-      addList(poolByTime[-1]);
-      if (timeOfDay !== -1) addList(poolByTime[timeOfDay]);
-      else { addList(poolByTime[0]); addList(poolByTime[1]); addList(poolByTime[2]); addList(poolByTime[3]); }
-      return out;
+    var dd = (scene && scene.gameData && scene.gameData.dexData) || null;
+    var hasDex = Boolean(dd && Object.keys(dd).length > 0);
+
+    function dexStatusFor(speciesId, rootId) {
+      if (!hasDex) return "u"; // unknown (not logged in / dex not loaded)
+      var rootCaught = Boolean(dd[rootId] && dd[rootId].caughtAttr);
+      if (!rootCaught) return "s"; // missing starter line!
+      var spCaught = Boolean(dd[speciesId] && dd[speciesId].caughtAttr);
+      if (!spCaught) return "d"; // starter unlocked, evolution missing from Dex
+      return "c"; // caught
     }
 
     var nodes = [];
     bm.forEach(function (biome, biomeId) {
+      var missingRootSet = Object.create(null);
+      var missingDexSet = Object.create(null);
+      var allSpeciesSet = Object.create(null);
+
+      function collectPool(poolByTime) {
+        if (!poolByTime) return [];
+        var seen = Object.create(null);
+        var out = [];
+        function addList(arr) {
+          if (!Array.isArray(arr)) return;
+          for (var i = 0; i < arr.length; i++) {
+            var sid = arr[i];
+            if (seen[sid]) continue;
+            seen[sid] = true;
+            var info = getSpeciesInfo(sid);
+            var st = dexStatusFor(sid, info.rootId);
+            allSpeciesSet[sid] = true;
+            if (st === "s") missingRootSet[info.rootId] = true;
+            else if (st === "d") missingDexSet[sid] = true;
+            out.push({ id: sid, name: info.name, st: st });
+          }
+        }
+        addList(poolByTime[-1]);
+        if (timeOfDay !== -1) addList(poolByTime[timeOfDay]);
+        else { addList(poolByTime[0]); addList(poolByTime[1]); addList(poolByTime[2]); addList(poolByTime[3]); }
+        return out;
+      }
+
       var links = (biome.biomeLinks || []).map(function (lk) {
         if (Array.isArray(lk)) {
           var w = Math.max(1, Number(lk[1]) || 1);
@@ -571,21 +620,26 @@
         return { toId: lk, weight: 1, chancePct: 100 };
       });
       var p = biome.pokemonPool || {};
+      var pools = {
+        common: collectPool(p[0]),
+        uncommon: collectPool(p[1]),
+        rare: collectPool(p[2]),
+        superRare: collectPool(p[3]),
+        ultraRare: collectPool(p[4]),
+        boss: collectPool(p[5]),
+        bossRare: collectPool(p[6]),
+        bossSuperRare: collectPool(p[7]),
+        bossUltraRare: collectPool(p[8])
+      };
       nodes.push({
         id: biomeId,
         name: BIOME_NAMES[biomeId] || ("Biome #" + biomeId),
         links: links,
-        pools: {
-          common: collectPool(p[0]),
-          uncommon: collectPool(p[1]),
-          rare: collectPool(p[2]),
-          superRare: collectPool(p[3]),
-          ultraRare: collectPool(p[4]),
-          boss: collectPool(p[5]),
-          bossRare: collectPool(p[6]),
-          bossSuperRare: collectPool(p[7]),
-          bossUltraRare: collectPool(p[8])
-        }
+        hasDex: hasDex,
+        missingStarters: Object.keys(missingRootSet).length,
+        missingDex: Object.keys(missingDexSet).length,
+        totalSpecies: Object.keys(allSpeciesSet).length,
+        pools: pools
       });
     });
     nodes.sort(function (a, b) { return a.id - b.id; });
@@ -719,8 +773,10 @@
   }
 
   var lastPayloadJson = "";
-  var sentGraphWithSpecies = false;
+  var cachedBiomeGraph = [];
   var lastGraphTimeOfDay = null;
+  var lastDexCaughtCount = -2;
+  var lastGraphHasSpecies = false;
 
   function buildSnapshot() {
     var scene = window.__pkrScene;
@@ -729,18 +785,27 @@
     var arena = scene.arena;
     var timeOfDay = (arena && arena.getTimeOfDay) ? arena.getTimeOfDay() : 1;
     var biomeId = (arena && typeof arena.biomeId === "number") ? arena.biomeId : 0;
+    var dexCaughtCount = countDexCaught(scene);
 
-    var biomeGraph = undefined;
     var hasBiomes = Boolean(window.__pkrBiomes && window.__pkrBiomes.size > 0);
     var hasSpecies = Boolean(window.__pkrSpecies);
-    if (hasBiomes && (!sentGraphWithSpecies || lastGraphTimeOfDay !== timeOfDay)) {
-      var g = buildBiomeGraph(timeOfDay);
+    if (
+      hasBiomes && (
+        cachedBiomeGraph.length === 0
+        || (hasSpecies && !lastGraphHasSpecies)
+        || lastGraphTimeOfDay !== timeOfDay
+        || lastDexCaughtCount !== dexCaughtCount
+      )
+    ) {
+      var g = buildBiomeGraph(scene, timeOfDay);
       if (g.length > 0) {
-        biomeGraph = g;
+        cachedBiomeGraph = g;
         lastGraphTimeOfDay = timeOfDay;
-        if (hasSpecies) sentGraphWithSpecies = true;
+        lastDexCaughtCount = dexCaughtCount;
+        lastGraphHasSpecies = hasSpecies;
       }
     }
+    var biomeGraph = cachedBiomeGraph.length > 0 ? cachedBiomeGraph : undefined;
 
     var currentBattle = scene.currentBattle;
     var isTitle = Boolean(window.gameInfo && window.gameInfo.gameMode === "Title") || !currentBattle;

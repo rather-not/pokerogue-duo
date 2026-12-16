@@ -226,45 +226,63 @@
   .compat-chip.known { background: #212836; border-color: #3a465c; color: #8ea0b8; }
 
   /* Biome Map Tab */
-  .biome-exits { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 6px; }
+  .biome-exits { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 6px; }
   .exit-card {
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
-    padding: 7px 9px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+    padding: 7px 9px; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
   }
   .exit-card.selected { border-color: var(--accent); background: #1a2a42; }
+  .exit-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .exit-bot { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
   .exit-name { font-weight: 700; font-size: 12px; }
   .exit-pct { font-size: 11px; font-weight: 800; color: var(--green); }
   .exit-pct.rare { color: var(--yellow); }
 
+  .miss-badge {
+    font-size: 9.5px; font-weight: 800; padding: 1px 5px; border-radius: 4px; white-space: nowrap;
+  }
+  .miss-starter { background: #143521; border: 1px solid #308c54; color: #7ef2a6; }
+  .miss-dex { background: #122d3d; border: 1px solid #2b6f94; color: #7cd4f5; }
+  .miss-full { background: #1d2430; border: 1px solid #2f3b4f; color: #8ea0b8; }
+
   .route-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .route-picker-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
     gap: 5px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border);
   }
   .picker-btn {
     appearance: none; background: var(--surface-2); color: var(--text);
     border: 1px solid var(--border); border-radius: 6px; padding: 6px 7px;
     font-size: 11px; font-weight: 700; text-align: left; cursor: pointer;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: flex; justify-content: space-between; align-items: center; gap: 4px;
   }
+  .picker-btn span.p-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .picker-btn.selected { border-color: var(--accent); background: #1a2a42; color: #9ecbff; }
   .route-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
   .route-node {
     padding: 3px 7px; border-radius: 6px; background: var(--surface-2);
     border: 1px solid var(--border); font-size: 11px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
   }
   .route-node.current { border-color: var(--green); color: #82f0a9; }
   .route-node.target { border-color: var(--accent); color: #9ecbff; }
   .route-arrow { color: var(--muted); font-size: 11px; font-weight: 700; }
 
-  .pool-tier { margin-top: 5px; }
-  .pool-label { font-size: 10px; font-weight: 800; text-transform: uppercase; margin-bottom: 2px; }
+  .pool-tier { margin-top: 6px; }
+  .pool-label { font-size: 10px; font-weight: 800; text-transform: uppercase; margin-bottom: 3px; }
   .tier-common { color: #b7c4d6; }
   .tier-uncommon { color: #7ee2b8; }
   .tier-rare { color: #7eb8ff; }
   .tier-super { color: #d59eff; }
   .tier-ultra { color: #ffd866; }
-  .pool-list { font-size: 11px; color: var(--text); line-height: 1.4; }
+  .pool-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .sp-chip {
+    font-size: 11px; padding: 2px 6px; border-radius: 5px;
+    background: #171e2b; border: 1px solid #263144; color: #8c9db5;
+  }
+  .sp-chip.st-s { background: #143320; border-color: #2f8c53; color: #86f7ad; font-weight: 800; }
+  .sp-chip.st-d { background: #132c3b; border-color: #2c6f94; color: #87daf7; font-weight: 700; }
+  .sp-chip.st-u { color: var(--text); }
 
   /* Party Tab */
   .party-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
@@ -327,6 +345,7 @@
   var selectedBiomeId = null;
   var targetBiomeId = null;
   var routePickerOpen = false;
+  var missingOnly = false;
   var selectedEnemyIdx = 0;
   var wasShopActive = false;
 
@@ -754,6 +773,21 @@
     return parts.join("");
   }
 
+  function renderBiomeMissingBadges(node, compact) {
+    if (!node || !node.hasDex) return "";
+    var out = [];
+    if (node.missingStarters > 0) {
+      out.push('<span class="miss-badge miss-starter">★ ' + node.missingStarters + (compact ? '' : ' NEW') + '</span>');
+    }
+    if (node.missingDex > 0 && !compact) {
+      out.push('<span class="miss-badge miss-dex">○ ' + node.missingDex + ' EVO</span>');
+    }
+    if (node.missingStarters === 0 && node.missingDex === 0) {
+      out.push('<span class="miss-badge miss-full">' + (compact ? '✓' : '✓ ALL CAUGHT') + '</span>');
+    }
+    return out.join("");
+  }
+
   function renderBiomeTab() {
     if (!biomeGraph || biomeGraph.length === 0) {
       return '<div class="empty-state"><div class="empty-title">Loading Biome Data…</div><div>Biome links & spawn pools will appear once PokéRogue initializes.</div></div>';
@@ -771,13 +805,13 @@
 
     html.push('<div class="card">');
     html.push('<div class="card-header">'
-      + '<div class="mon-name">📍 ' + esc(curNode.name) + '</div>'
+      + '<div class="mon-name">📍 ' + esc(curNode.name) + ' ' + renderBiomeMissingBadges(curNode, false) + '</div>'
       + '<div style="display:flex;gap:5px">'
       +   (r.timeOfDay ? '<span class="pill">' + esc(r.timeOfDay) + '</span>' : '')
       +   '<span class="pill ' + (r.hasMap ? 'map-yes' : 'map-no') + '">' + (r.hasMap ? 'MAP: Choose Exit' : 'NO MAP: Random Exit') + '</span>'
       + '</div></div>');
 
-    html.push('<div class="section-title">Next Reachable Biomes (tap to inspect spawns)</div>');
+    html.push('<div class="section-title">Next Reachable Biomes (tap to inspect missing Pokémon)</div>');
     if (curNode.links && curNode.links.length > 0) {
       html.push('<div class="biome-exits">');
       for (var i = 0; i < curNode.links.length; i++) {
@@ -786,8 +820,11 @@
         if (!dest) continue;
         var isSel = dest.id === selectedBiomeId;
         html.push('<div class="exit-card' + (isSel ? ' selected' : '') + '" data-select-biome="' + dest.id + '">'
-          + '<span class="exit-name">→ ' + esc(dest.name) + '</span>'
-          + '<span class="exit-pct' + (lk.chancePct < 100 ? ' rare' : '') + '">' + lk.chancePct + '%</span>'
+          + '<div class="exit-top">'
+          +   '<span class="exit-name">→ ' + esc(dest.name) + '</span>'
+          +   '<span class="exit-pct' + (lk.chancePct < 100 ? ' rare' : '') + '">' + lk.chancePct + '%</span>'
+          + '</div>'
+          + (dest.hasDex ? '<div class="exit-bot">' + renderBiomeMissingBadges(dest, false) + '</div>' : '')
           + '</div>');
       }
       html.push('</div>');
@@ -812,7 +849,10 @@
       var sortedBiomes = biomeGraph.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
       for (var bi = 0; bi < sortedBiomes.length; bi++) {
         var bn = sortedBiomes[bi];
-        html.push('<button class="picker-btn' + (targetBiomeId === bn.id ? ' selected' : '') + '" data-pick-target="' + bn.id + '">' + esc(bn.name) + '</button>');
+        html.push('<button class="picker-btn' + (targetBiomeId === bn.id ? ' selected' : '') + '" data-pick-target="' + bn.id + '">'
+          + '<span class="p-name">' + esc(bn.name) + '</span>'
+          + renderBiomeMissingBadges(bn, true)
+          + '</button>');
       }
       html.push('</div>');
     }
@@ -828,7 +868,10 @@
             html.push('<span class="route-arrow">→' + (step.chancePct < 100 ? ' (' + step.chancePct + '%)' : '') + '</span>');
           }
           var cls = p === 0 ? " current" : (p === path.length - 1 ? " target" : "");
-          html.push('<span class="route-node' + cls + '" data-select-biome="' + step.id + '">' + esc(bNode ? bNode.name : step.id) + '</span>');
+          html.push('<span class="route-node' + cls + '" data-select-biome="' + step.id + '">'
+            + esc(bNode ? bNode.name : step.id)
+            + (bNode ? renderBiomeMissingBadges(bNode, true) : '')
+            + '</span>');
         }
         html.push('</div>');
       } else {
@@ -838,8 +881,20 @@
     html.push('</div>');
 
     html.push('<div class="card">');
-    html.push('<div class="card-header"><div class="mon-name">🔍 ' + esc(selNode.name) + ' Spawns</div>'
-      + '<span class="pill">' + (selNode.id === curNode.id ? 'Current' : 'Preview') + '</span></div>');
+    html.push('<div class="card-header">'
+      + '<div class="mon-name">🔍 ' + esc(selNode.name) + ' Spawns ' + renderBiomeMissingBadges(selNode, false) + '</div>'
+      + '<div style="display:flex;gap:5px;align-items:center">'
+      +   (selNode.hasDex ? '<button class="nav-btn' + (missingOnly ? ' active' : '') + '" style="padding:4px 8px;font-size:10px" data-toggle-missing="1">' + (missingOnly ? '★ Missing Only' : 'Show All') + '</button>' : '')
+      +   '<span class="pill">' + (selNode.id === curNode.id ? 'Current' : 'Preview') + '</span>'
+      + '</div></div>');
+
+    if (selNode.hasDex) {
+      html.push('<div class="meta-row" style="margin-top:0;margin-bottom:4px;font-size:10px">'
+        + '<span class="miss-badge miss-starter">★ New Starter</span>'
+        + '<span class="miss-badge miss-dex">○ Missing Evo</span>'
+        + '<span style="color:var(--muted)">Dimmed = Already Caught</span>'
+        + '</div>');
+    }
 
     var tiers = [
       { key: "ultraRare", lbl: "Ultra Rare Wild", cls: "tier-ultra" },
@@ -852,13 +907,29 @@
       { key: "bossRare", lbl: "Rare Boss", cls: "tier-rare" },
       { key: "boss", lbl: "Boss Pool", cls: "tier-uncommon" }
     ];
+    var shownAny = false;
     for (var ti = 0; ti < tiers.length; ti++) {
       var list = selNode.pools && selNode.pools[tiers[ti].key];
       if (!list || list.length === 0) continue;
+      var filtered = list.filter(function (entry) {
+        if (!missingOnly || !selNode.hasDex) return true;
+        var st = typeof entry === "string" ? "u" : entry.st;
+        return st === "s" || st === "d";
+      });
+      if (filtered.length === 0) continue;
+      shownAny = true;
       html.push('<div class="pool-tier">'
         + '<div class="pool-label ' + tiers[ti].cls + '">' + tiers[ti].lbl + '</div>'
-        + '<div class="pool-list">' + list.map(esc).join(", ") + '</div>'
+        + '<div class="pool-chips">' + filtered.map(function (entry) {
+            var name = typeof entry === "string" ? entry : entry.name;
+            var st = typeof entry === "string" ? "u" : entry.st;
+            var prefix = st === "s" ? "★ " : (st === "d" ? "○ " : "");
+            return '<span class="sp-chip st-' + esc(st) + '">' + prefix + esc(name) + '</span>';
+          }).join("") + '</div>'
         + '</div>');
+    }
+    if (!shownAny && missingOnly) {
+      html.push('<div class="meta-row" style="color:var(--green);margin-top:6px">✓ Every Pokémon spawning in ' + esc(selNode.name) + ' is already registered in your Dex!</div>');
     }
     html.push('</div>');
 
@@ -963,6 +1034,11 @@
     }
     if (ev.target.closest("[data-toggle-picker]")) {
       routePickerOpen = !routePickerOpen;
+      render();
+      return;
+    }
+    if (ev.target.closest("[data-toggle-missing]")) {
+      missingOnly = !missingOnly;
       render();
       return;
     }
