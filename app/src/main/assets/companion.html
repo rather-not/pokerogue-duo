@@ -855,7 +855,124 @@
 
   function stageMult(stage) {
     if (!stage) return 1;
-    return stage > 0 ? ((2 + stage) / 2) : (2 / (2 - stage));
+    var s = Math.max(-6, Math.min(6, stage));
+    return s > 0 ? ((2 + s) / 2) : (2 / (2 - s));
+  }
+
+  function critProbForStage(cs) {
+    if (cs >= 3) return 1;
+    if (cs === 2) return 0.5;
+    if (cs === 1) return 1 / 8;
+    return 1 / 24;
+  }
+
+  function cloneObj(o) {
+    var out = {};
+    if (!o) return out;
+    for (var k in o) out[k] = o[k];
+    return out;
+  }
+
+  function makeSimMon(src, isPlayer, realIdx) {
+    var b = src.berries ? cloneObj(src.berries) : { sitrus: src.hasSitrus ? 1 : 0, oran: 0, enigma: 0, liechi: 0, ganlon: 0, petaya: 0, apicot: 0, salac: 0, starf: 0, lansat: 0, lum: 0 };
+    var it = src.simItems ? cloneObj(src.simItems) : { reviver: src.hasReviver ? 1 : 0, leftovers: 0, shellBell: 0, focusBand: 0, focusSash: 0, quickClaw: 0, kingsRock: 0, scopeLens: 0, wideLens: 0, lifeOrb: 0 };
+    return {
+      idx: realIdx,
+      isPlayer: isPlayer,
+      hp: src.hp,
+      maxHp: src.maxHp,
+      spd: src.spd,
+      stages: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+      critStage: it.scopeLens || 0,
+      rockEff: src.rockEff != null ? src.rockEff : 1,
+      isGrounded: src.isGrounded !== false,
+      isBoss: Boolean(src.isBoss),
+      bossSegments: src.bossSegments || 0,
+      shields: src.bossShields || 0,
+      berries: b,
+      items: it,
+      pinchThresh: src.pinchThresh || 0.25,
+      cheekPouch: Boolean(src.cheekPouch),
+      unaware: Boolean(src.unaware),
+      contrary: Boolean(src.contrary),
+      magicGuard: Boolean(src.magicGuard),
+      rockHead: Boolean(src.rockHead)
+    };
+  }
+
+  function resetSimStages(mon) {
+    mon.stages[1] = 0; mon.stages[2] = 0; mon.stages[3] = 0; mon.stages[4] = 0; mon.stages[5] = 0;
+    mon.critStage = mon.items.scopeLens || 0;
+  }
+
+  function effSpeed(mon) {
+    return Math.max(1, Math.floor(mon.spd * stageMult(mon.stages[5] || 0)));
+  }
+
+  function applyStageDelta(mon, statsArr, delta) {
+    if (!mon || !statsArr || !delta) return;
+    var d = mon.contrary ? -delta : delta;
+    for (var i = 0; i < statsArr.length; i++) {
+      var st = statsArr[i];
+      if (st >= 1 && st <= 5) {
+        mon.stages[st] = Math.max(-6, Math.min(6, (mon.stages[st] || 0) + d));
+      }
+    }
+  }
+
+  function consumeBerry(mon, key, berryPouchPct, rng) {
+    if (!mon.berries || !mon.berries[key] || mon.berries[key] <= 0) return false;
+    var preserved = mon.isPlayer && berryPouchPct > 0 && (rng() * 100 < berryPouchPct);
+    if (!preserved) mon.berries[key]--;
+    if (mon.cheekPouch && mon.hp > 0) {
+      mon.hp = Math.min(mon.maxHp, mon.hp + Math.floor(mon.maxHp / 3));
+    }
+    return true;
+  }
+
+  function triggerBerries(mon, wasSE, berryPouchPct, rng) {
+    if (!mon || mon.hp <= 0 || !mon.berries) return;
+    var b = mon.berries;
+    if (wasSE && b.enigma > 0 && mon.hp < mon.maxHp) {
+      if (consumeBerry(mon, "enigma", berryPouchPct, rng)) {
+        mon.hp = Math.min(mon.maxHp, mon.hp + Math.floor(mon.maxHp * 0.25));
+      }
+    }
+    if (b.sitrus > 0 && mon.hp <= mon.maxHp * 0.5) {
+      if (consumeBerry(mon, "sitrus", berryPouchPct, rng)) {
+        mon.hp = Math.min(mon.maxHp, mon.hp + Math.floor(mon.maxHp * 0.25));
+      }
+    }
+    if (b.oran > 0 && mon.hp <= mon.maxHp * 0.5) {
+      if (consumeBerry(mon, "oran", berryPouchPct, rng)) {
+        mon.hp = Math.min(mon.maxHp, mon.hp + 10);
+      }
+    }
+    var pLimit = mon.maxHp * (mon.pinchThresh || 0.25);
+    if (mon.hp > 0 && mon.hp <= pLimit) {
+      if (b.liechi > 0 && (mon.stages[1] || 0) < 6 && consumeBerry(mon, "liechi", berryPouchPct, rng)) applyStageDelta(mon, [1], 1);
+      if (b.ganlon > 0 && (mon.stages[2] || 0) < 6 && consumeBerry(mon, "ganlon", berryPouchPct, rng)) applyStageDelta(mon, [2], 1);
+      if (b.petaya > 0 && (mon.stages[3] || 0) < 6 && consumeBerry(mon, "petaya", berryPouchPct, rng)) applyStageDelta(mon, [3], 1);
+      if (b.apicot > 0 && (mon.stages[4] || 0) < 6 && consumeBerry(mon, "apicot", berryPouchPct, rng)) applyStageDelta(mon, [4], 1);
+      if (b.salac > 0 && (mon.stages[5] || 0) < 6 && consumeBerry(mon, "salac", berryPouchPct, rng)) applyStageDelta(mon, [5], 1);
+      if (b.starf > 0 && consumeBerry(mon, "starf", berryPouchPct, rng)) {
+        var rStat = 1 + Math.floor(rng() * 5);
+        applyStageDelta(mon, [rStat], 2);
+      }
+      if (b.lansat > 0 && mon.critStage < 3 && consumeBerry(mon, "lansat", berryPouchPct, rng)) {
+        mon.critStage = Math.min(3, mon.critStage + 2);
+      }
+    }
+  }
+
+  function tryRevive(mon) {
+    if (mon && mon.hp <= 0 && mon.items && mon.items.reviver > 0) {
+      mon.items.reviver--;
+      mon.hp = Math.max(1, Math.floor(mon.maxHp * 0.5));
+      resetSimStages(mon);
+      return true;
+    }
+    return false;
   }
 
   function getEnemyMovesVs(plan, eIdx, pIdx, scout) {
@@ -884,16 +1001,31 @@
     return null;
   }
 
+  function moveStageFactor(attacker, defender, move, isCrit) {
+    if (!attacker || !defender || !move) return 1;
+    var isSpec = move.cat === 1;
+    var aSt = defender.unaware ? 0 : ((attacker.stages && attacker.stages[isSpec ? 3 : 1]) || 0);
+    var dSt = attacker.unaware ? 0 : ((defender.stages && defender.stages[isSpec ? 4 : 2]) || 0);
+    if (isCrit) {
+      if (aSt < 0) aSt = 0;
+      if (dSt > 0) dSt = 0;
+    }
+    return stageMult(aSt) / stageMult(dSt);
+  }
+
   function pickBestMove(moves, opts) {
     var movesSecond = Boolean(opts && opts.movesSecond);
-    var offStage = (opts && typeof opts.offStage === "number") ? opts.offStage : 0;
+    var att = opts && opts.attacker;
+    var def = opts && opts.defender;
+    var wideBonus = (att && att.items && att.items.wideLens) ? (att.items.wideLens * 5) : 0;
     var best = null;
     var bestExp = -1;
     for (var i = 0; i < moves.length; i++) {
       var m = moves[i];
-      var acc = Math.min(100, Math.max(10, m.accuracy || 100)) / 100;
+      var acc = Math.min(100, Math.max(10, (m.accuracy || 100) + wideBonus)) / 100;
       var base = typeof m.avgDmg === "number" ? m.avgDmg : ((m.minDmg + m.maxDmg) * 0.5);
-      var exp = base * acc * stageMult(offStage);
+      var stFactor = (att && def) ? moveStageFactor(att, def, m, false) : 1;
+      var exp = base * acc * stFactor;
       if (m.failsIfHit && movesSecond) exp *= 0.05;
       if (exp > bestExp) { bestExp = exp; best = m; }
     }
@@ -904,8 +1036,8 @@
     if (!move || move.maxDmg <= 0) return 99;
     var hp = defenderHp;
     var shields = bossShields || 0;
-    var sitrus = Boolean(hasSitrus);
-    var reviver = Boolean(hasReviver);
+    var sitrus = typeof hasSitrus === "number" ? hasSitrus : (hasSitrus ? 1 : 0);
+    var reviver = typeof hasReviver === "number" ? hasReviver : (hasReviver ? 1 : 0);
     var stage = 0;
     var baseDmg = typeof move.avgDmg === "number" ? move.avgDmg : Math.round((move.minDmg + move.maxDmg) * 0.5);
     if (baseDmg <= 0) return 99;
@@ -919,55 +1051,108 @@
         hp = Math.max(0, hp - d);
       }
       if (move.offDrop > 0) stage = Math.max(-6, stage - move.offDrop);
-      if (hp > 0 && sitrus && hp <= defenderMaxHp * 0.5) {
-        sitrus = false;
+      if (hp > 0 && sitrus > 0 && hp <= defenderMaxHp * 0.5) {
+        sitrus--;
         hp = Math.min(defenderMaxHp, hp + Math.floor(defenderMaxHp * 0.25));
       }
       if (hp <= 0) {
-        if (reviver) { reviver = false; hp = Math.max(1, Math.floor(defenderMaxHp * 0.5)); }
+        if (reviver > 0) { reviver--; hp = Math.max(1, Math.floor(defenderMaxHp * 0.5)); }
         else return hit;
       }
     }
     return 16;
   }
 
-  function applyHit(attacker, defender, move, rng, tookDmgThisTurn) {
-    if (!move || move.maxDmg <= 0) return 0;
-    if (move.failsIfHit && tookDmgThisTurn) return 0;
-    var acc = move.accuracy > 0 ? move.accuracy : 100;
-    if (acc < 100 && rng() * 100 >= acc) return 0;
+  function applyHit(attacker, defender, move, rng, tookDmgThisTurn, berryPouchPct) {
+    if (!move || move.maxDmg <= 0) return { dmg: 0, flinched: false };
+    if (move.failsIfHit && tookDmgThisTurn) return { dmg: 0, flinched: false };
+    var wideBonus = (attacker && attacker.items && attacker.items.wideLens) ? (attacker.items.wideLens * 5) : 0;
+    var acc = Math.min(100, (move.accuracy > 0 ? move.accuracy : 100) + wideBonus);
+    if (acc < 100 && rng() * 100 >= acc) return { dmg: 0, flinched: false };
+
     var minD = typeof move.minDmg === "number" ? move.minDmg : Math.floor(move.maxDmg * 0.85);
     var maxD = move.maxDmg;
     var raw = minD + rng() * Math.max(0, maxD - minD);
-    var crit = rng() < (1 / 24) ? 1.5 : 1;
-    var mult = (attacker && attacker.offStage) ? stageMult(attacker.offStage) : 1;
-    var dmg = Math.max(1, Math.floor(raw * mult * crit));
+    var isCrit = rng() < critProbForStage(attacker ? (attacker.critStage || 0) : 0);
+    var stFactor = moveStageFactor(attacker, defender, move, isCrit);
+    var dmg = Math.max(1, Math.floor(raw * stFactor * (isCrit ? 1.5 : 1)));
 
-    if (attacker && move.offDrop > 0) {
-      attacker.offStage = Math.max(-6, (attacker.offStage || 0) - move.offDrop);
-    }
+    var wasFull = defender.hp >= defender.maxHp;
+    var dealt = 0;
 
     // Boss shield threshold clamping
     if (defender.isBoss && defender.bossSegments > 1 && defender.shields > 0) {
       var segSize = defender.maxHp / defender.bossSegments;
       var threshold = Math.floor(defender.shields * segSize);
       if (defender.hp - dmg <= threshold) {
+        dealt = Math.max(1, defender.hp - Math.max(1, threshold));
         defender.hp = Math.max(1, threshold);
         defender.shields--;
-        return dmg;
+      } else {
+        dealt = Math.min(defender.hp, dmg);
+        defender.hp = Math.max(0, defender.hp - dmg);
       }
+    } else {
+      var nextHp = defender.hp - dmg;
+      if (nextHp <= 0) {
+        // Focus Sash (100% at full HP) & Focus Band (10%/stack)
+        if (wasFull && defender.items && defender.items.focusSash > 0) {
+          defender.items.focusSash--;
+          nextHp = 1;
+        } else if (defender.items && defender.items.focusBand > 0 && rng() * 100 < Math.min(50, defender.items.focusBand * 10)) {
+          nextHp = 1;
+        }
+      }
+      dealt = Math.max(0, defender.hp - Math.max(0, nextHp));
+      defender.hp = Math.max(0, nextHp);
     }
 
-    defender.hp = Math.max(0, defender.hp - dmg);
-    if (defender.hp > 0 && defender.hasSitrus && defender.hp <= defender.maxHp * 0.5) {
-      defender.hasSitrus = false;
-      defender.hp = Math.min(defender.maxHp, defender.hp + Math.floor(defender.maxHp * 0.25));
+    // Secondary stat stage effects from PokéRogue MoveAttrs (e.g. Moonblast -1 SpA, Leaf Storm -2 SpA, Crunch -1 Def)
+    if (move.statEffects && move.statEffects.length > 0) {
+      for (var fi = 0; fi < move.statEffects.length; fi++) {
+        var fx = move.statEffects[fi];
+        if (fx.chance >= 100 || rng() * 100 < fx.chance) {
+          if (fx.self) applyStageDelta(attacker, fx.stats, fx.stages);
+          else if (defender.hp > 0) applyStageDelta(defender, fx.stats, fx.stages);
+        }
+      }
+    } else if (move.offDrop > 0 && attacker) {
+      applyStageDelta(attacker, [move.cat === 1 ? 3 : 1], -move.offDrop);
     }
-    if (defender.hp <= 0 && defender.hasReviver) {
-      defender.hasReviver = false;
-      defender.hp = Math.max(1, Math.floor(defender.maxHp * 0.5));
+
+    // Defender berries & Reviver Seed
+    if (defender.hp > 0) {
+      triggerBerries(defender, (move.eff || 1) >= 2, berryPouchPct, rng);
+    } else {
+      tryRevive(defender);
     }
-    return dmg;
+
+    // Attacker Drain, Shell Bell, Move Recoil, and Life Orb Recoil
+    if (attacker && attacker.hp > 0 && dealt > 0) {
+      if (move.drain > 0) {
+        attacker.hp = Math.min(attacker.maxHp, attacker.hp + Math.max(1, Math.floor(dealt * move.drain)));
+      }
+      if (attacker.items && attacker.items.shellBell > 0) {
+        attacker.hp = Math.min(attacker.maxHp, attacker.hp + Math.max(1, Math.floor(dealt * 0.125 * attacker.items.shellBell)));
+      }
+      if (move.recoil && !attacker.rockHead && !attacker.magicGuard) {
+        var recDmg = move.recoil.useHp
+          ? Math.max(1, Math.floor(attacker.maxHp * move.recoil.ratio))
+          : Math.max(1, Math.floor(dealt * move.recoil.ratio));
+        attacker.hp = Math.max(0, attacker.hp - recDmg);
+      }
+      if (attacker.items && attacker.items.lifeOrb > 0 && !attacker.magicGuard) {
+        attacker.hp = Math.max(0, attacker.hp - Math.max(1, Math.floor(attacker.maxHp * 0.1)));
+      }
+      if (attacker.hp > 0) triggerBerries(attacker, false, berryPouchPct, rng);
+      else tryRevive(attacker);
+    }
+
+    var flinched = Boolean(
+      defender.hp > 0 && attacker && attacker.items && attacker.items.kingsRock > 0
+      && rng() * 100 < Math.min(50, attacker.items.kingsRock * 10)
+    );
+    return { dmg: dealt, flinched: flinched };
   }
 
   function pairScoreForSim(plan, pIdx, eIdx, scout) {
@@ -980,8 +1165,8 @@
     return (Math.min(1.5, pPct) * 1.4) - (Math.min(1.5, ePct) * 1.1) + (faster ? 0.15 : -0.1);
   }
 
-  function applySwitchHazards(pMon, hazards) {
-    if (!pMon || pMon.hp <= 0 || !hazards) return;
+  function applySwitchHazards(pMon, hazards, berryPouchPct, rng) {
+    if (!pMon || pMon.hp <= 0 || !hazards || pMon.magicGuard) return;
     var dmg = 0;
     if (hazards.stealthRock) {
       dmg += Math.max(1, Math.floor(pMon.maxHp * 0.125 * (pMon.rockEff || 1)));
@@ -992,29 +1177,15 @@
     }
     if (dmg > 0) {
       pMon.hp = Math.max(0, pMon.hp - dmg);
-      if (pMon.hp > 0 && pMon.hasSitrus && pMon.hp <= pMon.maxHp * 0.5) {
-        pMon.hasSitrus = false;
-        pMon.hp = Math.min(pMon.maxHp, pMon.hp + Math.floor(pMon.maxHp * 0.25));
-      }
-      if (pMon.hp <= 0 && pMon.hasReviver) {
-        pMon.hasReviver = false;
-        pMon.hp = Math.max(1, Math.floor(pMon.maxHp * 0.5));
-      }
+      if (pMon.hp > 0) triggerBerries(pMon, false, berryPouchPct, rng);
+      else tryRevive(pMon);
     }
   }
 
   function simulateBattleRollout(plan, visibleEnemyIndices, activePIdx, activeEIdx, turn1Action, scout, rng) {
-    var pState = plan.players.map(function (p) {
-      return {
-        idx: p.idx, hp: p.hp, maxHp: p.maxHp, spd: p.spd, offStage: 0,
-        rockEff: p.rockEff != null ? p.rockEff : 1, isGrounded: p.isGrounded !== false,
-        isBoss: false, bossSegments: 0, shields: 0, hasSitrus: p.hasSitrus, hasReviver: p.hasReviver
-      };
-    });
-    var eState = visibleEnemyIndices.map(function (ei) {
-      var e = plan.enemies[ei];
-      return { idx: ei, hp: e.hp, maxHp: e.maxHp, spd: e.spd, offStage: 0, isBoss: e.isBoss, bossSegments: e.bossSegments, shields: e.bossShields, hasSitrus: e.hasSitrus, hasReviver: e.hasReviver };
-    });
+    var bpPct = plan.berryPouchPct || 0;
+    var pState = plan.players.map(function (p) { return makeSimMon(p, true, p.idx); });
+    var eState = visibleEnemyIndices.map(function (ei) { return makeSimMon(plan.enemies[ei], false, ei); });
 
     var pCur = activePIdx;
     var eCurPos = 0;
@@ -1042,6 +1213,13 @@
       return bestK;
     }
 
+    function applyEndOfTurn(mon) {
+      if (!mon || mon.hp <= 0) return;
+      if (mon.items && mon.items.leftovers > 0 && mon.hp < mon.maxHp) {
+        mon.hp = Math.min(mon.maxHp, mon.hp + Math.max(1, Math.floor(mon.maxHp / 16) * mon.items.leftovers));
+      }
+    }
+
     for (var turn = 0; turn < 45; turn++) {
       var pMon = pState[pCur];
       var eMon = eState[eCurPos];
@@ -1049,49 +1227,51 @@
         pCur = nextAlivePlayer(eMon.idx);
         if (pCur < 0) break;
         pMon = pState[pCur];
-        pMon.offStage = 0;
-        applySwitchHazards(pMon, plan.playerHazards);
+        resetSimStages(pMon);
+        applySwitchHazards(pMon, plan.playerHazards, bpPct, rng);
         if (pMon.hp <= 0) continue;
       }
       if (!eMon || eMon.hp <= 0) {
         eCurPos = nextAliveEnemy(pCur);
         if (eCurPos < 0) break;
         eMon = eState[eCurPos];
-        eMon.offStage = 0;
+        resetSimStages(eMon);
       }
 
-      var pFasterBase = plan.trickRoom ? (pMon.spd < eMon.spd) : (pMon.spd > eMon.spd);
+      var pSpdNow = effSpeed(pMon);
+      var eSpdNow = effSpeed(eMon);
+      var pFasterBase = plan.trickRoom ? (pSpdNow < eSpdNow) : (pSpdNow > eSpdNow);
       var eMoves = getEnemyMovesVs(plan, eMon.idx, pCur, scout);
-      var eMove = pickBestMove(eMoves, { movesSecond: pFasterBase, offStage: eMon.offStage });
+      var eMove = pickBestMove(eMoves, { movesSecond: pFasterBase, attacker: eMon, defender: pMon });
       if (eMoves.length > 1 && rng() < 0.15) {
         eMove = eMoves[Math.floor(rng() * eMoves.length)];
       }
 
       if (turn === 0 && turn1Action && turn1Action.type === "switch") {
-        // Lock the enemy's Turn-1 move against the OUTGOING active mon (no AI mind-reading!)
         var lockedMoveName = eMove ? eMove.name : null;
+        resetSimStages(pMon);
         pCur = turn1Action.targetPIdx;
         pMon = pState[pCur];
-        pMon.offStage = 0;
-        applySwitchHazards(pMon, plan.playerHazards);
-        // Double-switch: if AI is predicted to switch on Turn 1 in Full-Scout, both switch cleanly
+        resetSimStages(pMon);
+        applySwitchHazards(pMon, plan.playerHazards, bpPct, rng);
         if (scout && plan.trainerSwitch && plan.trainerSwitch.switchLikely && plan.trainerSwitch.topBench) {
           var dsIdx = plan.trainerSwitch.topBench.enemyIdx;
           for (var dk = 0; dk < eState.length; dk++) {
-            if (eState[dk].idx === dsIdx && eState[dk].hp > 0) { eCurPos = dk; eState[dk].offStage = 0; break; }
+            if (eState[dk].idx === dsIdx && eState[dk].hp > 0) { eCurPos = dk; resetSimStages(eState[dk]); break; }
           }
+          applyEndOfTurn(pMon);
+          applyEndOfTurn(eState[eCurPos]);
           continue;
         }
         if (pMon.hp <= 0) continue;
-        // Apply the locked enemy move against the incoming mon
         var incomingMoves = getEnemyMovesVs(plan, eMon.idx, pCur, scout);
-        var lockedVsIn = findMoveByName(incomingMoves, lockedMoveName) || pickBestMove(incomingMoves, { offStage: eMon.offStage });
-        applyHit(eMon, pMon, lockedVsIn, rng, false);
+        var lockedVsIn = findMoveByName(incomingMoves, lockedMoveName) || pickBestMove(incomingMoves, { attacker: eMon, defender: pMon });
+        applyHit(eMon, pMon, lockedVsIn, rng, false, bpPct);
+        applyEndOfTurn(pMon);
+        applyEndOfTurn(eMon);
         continue;
       }
 
-      // On Turn 1 in Full-Scout mode, if PokéRogue's trainer AI is predicted to switch,
-      // model the enemy switching to topBench BEFORE our attack lands
       if (turn === 0 && scout && plan.trainerSwitch && plan.trainerSwitch.switchLikely && plan.trainerSwitch.topBench) {
         var swTargetIdx = plan.trainerSwitch.topBench.enemyIdx;
         var swPos = -1;
@@ -1101,33 +1281,40 @@
         if (swPos >= 0 && swPos !== eCurPos) {
           eCurPos = swPos;
           eMon = eState[eCurPos];
-          eMon.offStage = 0;
+          resetSimStages(eMon);
           var pMoveVsIn = (turn1Action && turn1Action.type === "move" && turn1Action.move)
             ? findMoveByName(getPlayerMovesVs(plan, pCur, eMon.idx, scout), turn1Action.move.name)
             : null;
-          applyHit(pMon, eMon, pMoveVsIn, rng, false);
+          applyHit(pMon, eMon, pMoveVsIn, rng, false, bpPct);
+          applyEndOfTurn(pMon);
+          applyEndOfTurn(eMon);
           continue;
         }
       }
 
       var pMove = (turn === 0 && turn1Action && turn1Action.type === "move")
         ? turn1Action.move
-        : pickBestMove(getPlayerMovesVs(plan, pCur, eMon.idx, scout), { movesSecond: !pFasterBase, offStage: pMon.offStage });
+        : pickBestMove(getPlayerMovesVs(plan, pCur, eMon.idx, scout), { movesSecond: !pFasterBase, attacker: pMon, defender: eMon });
 
       var pPrio = pMove ? (pMove.priority || 0) : 0;
       var ePrio = eMove ? (eMove.priority || 0) : 0;
+      var pQuick = Boolean(pMon.items.quickClaw > 0 && rng() * 100 < Math.min(30, pMon.items.quickClaw * 10));
+      var eQuick = Boolean(eMon.items.quickClaw > 0 && rng() * 100 < Math.min(30, eMon.items.quickClaw * 10));
       var pFirst;
       if (pPrio !== ePrio) pFirst = pPrio > ePrio;
-      else if (pMon.spd !== eMon.spd) pFirst = plan.trickRoom ? (pMon.spd < eMon.spd) : (pMon.spd > eMon.spd);
+      else if (pQuick !== eQuick) pFirst = pQuick;
+      else if (pSpdNow !== eSpdNow) pFirst = plan.trickRoom ? (pSpdNow < eSpdNow) : (pSpdNow > eSpdNow);
       else pFirst = rng() < 0.5;
 
       if (pFirst) {
-        var pDmg = applyHit(pMon, eMon, pMove, rng, false);
-        if (eMon.hp > 0) applyHit(eMon, pMon, eMove, rng, pDmg > 0);
+        var pRes = applyHit(pMon, eMon, pMove, rng, false, bpPct);
+        if (eMon.hp > 0 && !pRes.flinched) applyHit(eMon, pMon, eMove, rng, pRes.dmg > 0, bpPct);
       } else {
-        var eDmg = applyHit(eMon, pMon, eMove, rng, false);
-        if (pMon.hp > 0) applyHit(pMon, eMon, pMove, rng, eDmg > 0);
+        var eRes = applyHit(eMon, pMon, eMove, rng, false, bpPct);
+        if (pMon.hp > 0 && !eRes.flinched) applyHit(pMon, eMon, pMove, rng, eRes.dmg > 0, bpPct);
       }
+      applyEndOfTurn(pMon);
+      applyEndOfTurn(eMon);
     }
 
     var pAlive = 0, eAlive = 0, pHpRatioSum = 0, itemsKept = 0;
@@ -1135,8 +1322,9 @@
       if (pState[pa].hp > 0) {
         pAlive++;
         pHpRatioSum += (pState[pa].hp / Math.max(1, pState[pa].maxHp));
-        if (pState[pa].hasSitrus) itemsKept += 1;
-        if (pState[pa].hasReviver) itemsKept += 2;
+        var pb = pState[pa].berries, pi = pState[pa].items;
+        itemsKept += (pb.sitrus || 0) * 1.0 + (pb.enigma || 0) * 0.8 + (pi.focusSash || 0) * 1.5 + (pi.reviver || 0) * 2.5;
+        itemsKept += ((pb.liechi || 0) + (pb.ganlon || 0) + (pb.petaya || 0) + (pb.apicot || 0) + (pb.salac || 0) + (pb.starf || 0) + (pb.lansat || 0)) * 0.4;
       }
     }
     for (var ea = 0; ea < eState.length; ea++) if (eState[ea].hp > 0) eAlive++;
@@ -1266,26 +1454,30 @@
       var outPct = bestOut ? Math.round((bestOut.maxDmg / Math.max(1, activeE.hp)) * 100) : 0;
       var nullifiesActiveThreat = Boolean(!isAct && lockedIn && lockedIn.eff === 0);
 
-      var pHits = estimateHitsToKo(activeE.hp, activeE.maxHp, bestOut, activeE.bossSegments, activeE.bossShields, activeE.hasSitrus, activeE.hasReviver);
-      var eHits = estimateHitsToKo(p.hp, p.maxHp, worstIn, 0, 0, p.hasSitrus, p.hasReviver);
+      var eSitrus = activeE.berries ? activeE.berries.sitrus : (activeE.hasSitrus ? 1 : 0);
+      var eReviver = activeE.simItems ? activeE.simItems.reviver : (activeE.hasReviver ? 1 : 0);
+      var pSitrus = p.berries ? p.berries.sitrus : (p.hasSitrus ? 1 : 0);
+      var pReviver = p.simItems ? p.simItems.reviver : (p.hasReviver ? 1 : 0);
+      var pHits = estimateHitsToKo(activeE.hp, activeE.maxHp, bestOut, activeE.bossSegments, activeE.bossShields, eSitrus, eReviver);
+      var eHits = estimateHitsToKo(p.hp, p.maxHp, worstIn, 0, 0, pSitrus, pReviver);
       if (worstIn && worstIn.maxDmg > 0) {
-        var consHits = estimateHitsToKo(p.hp, p.maxHp, { avgDmg: worstIn.maxDmg, maxDmg: worstIn.maxDmg, minDmg: worstIn.maxDmg, offDrop: worstIn.offDrop }, 0, 0, p.hasSitrus, p.hasReviver);
+        var consHits = estimateHitsToKo(p.hp, p.maxHp, { avgDmg: worstIn.maxDmg, maxDmg: worstIn.maxDmg, minDmg: worstIn.maxDmg, offDrop: worstIn.offDrop }, 0, 0, pSitrus, pReviver);
         eHits = Math.min(eHits, consHits);
       }
 
       // For a bench switch-in, simulate Hit #1 = locked entryHit (Turn 1), then Hit #2+ = worstIn (Turn 2+)!
       var hpAfterEntry = p.hp;
-      var sitrusAfterEntry = Boolean(p.hasSitrus);
-      var reviverAfterEntry = Boolean(p.hasReviver);
+      var sitrusAfterEntry = pSitrus;
+      var reviverAfterEntry = pReviver;
       var survivesEntry = true;
       if (!isAct && entryHit && entryHit.maxDmg > 0) {
         hpAfterEntry = Math.max(0, hpAfterEntry - entryHit.maxDmg);
-        if (hpAfterEntry > 0 && sitrusAfterEntry && hpAfterEntry <= p.maxHp * 0.5) {
-          sitrusAfterEntry = false;
+        if (hpAfterEntry > 0 && sitrusAfterEntry > 0 && hpAfterEntry <= p.maxHp * 0.5) {
+          sitrusAfterEntry--;
           hpAfterEntry = Math.min(p.maxHp, hpAfterEntry + Math.floor(p.maxHp * 0.25));
         }
         if (hpAfterEntry <= 0) {
-          if (reviverAfterEntry) { reviverAfterEntry = false; hpAfterEntry = Math.max(1, Math.floor(p.maxHp * 0.5)); }
+          if (reviverAfterEntry > 0) { reviverAfterEntry--; hpAfterEntry = Math.max(1, Math.floor(p.maxHp * 0.5)); }
           else survivesEntry = false;
         }
       }
@@ -1414,13 +1606,16 @@
         }
       }
 
+      var winHeadline = (!fullScout && sim.hiddenEnemyCount > 0)
+        ? (sim.winPct + '% vs Seen (' + sim.visEnemies.length + '/' + plan.enemies.length + ')')
+        : (sim.winPct + '% Win');
       var scopeNote = (!fullScout && sim.hiddenEnemyCount > 0)
         ? ('Fair Mode: simulating active/seen foes only (' + sim.hiddenEnemyCount + ' unseen on bench — tap Full-Scout for 6v6 sim)')
-        : ('Monte Carlo est. (' + plan.players.length + 'v' + sim.visEnemies.length + ' · damage, speed, shields, berries)');
+        : ('Monte Carlo est. (' + plan.players.length + 'v' + sim.visEnemies.length + ' · berries, stages, items, recoil, shields)');
 
       parts.push('<div class="card compact">'
         + '<div class="win-banner">'
-        +   '<div><div class="win-big" style="color:' + winColor + '">' + sim.winPct + '% Win</div>'
+        +   '<div><div class="win-big" style="color:' + winColor + '">' + winHeadline + '</div>'
         +   '<div style="font-size:10.5px;color:var(--muted)">Avg survivors: <strong style="color:var(--text)">' + sim.avgSurv + '/' + plan.players.length + '</strong></div></div>'
         +   '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">' + swHtml + '</div>'
         + '</div>'

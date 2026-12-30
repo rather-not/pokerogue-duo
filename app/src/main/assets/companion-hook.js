@@ -814,12 +814,90 @@
     return 0n;
   }
 
-  function hasHeldItemNamed(items, substr) {
+  function itemCountNamed(items, substr) {
     var needle = substr.toLowerCase();
+    var total = 0;
     for (var i = 0; i < items.length; i++) {
-      if (items[i] && items[i].name && items[i].name.toLowerCase().indexOf(needle) >= 0) return true;
+      if (items[i] && items[i].name && items[i].name.toLowerCase().indexOf(needle) >= 0) {
+        total += Number(items[i].count || 1);
+      }
     }
-    return false;
+    return total;
+  }
+
+  function hasHeldItemNamed(items, substr) {
+    return itemCountNamed(items, substr) > 0;
+  }
+
+  function buildSimBag(items) {
+    return {
+      berries: {
+        sitrus: itemCountNamed(items, "sitrus berry"),
+        oran: itemCountNamed(items, "oran berry"),
+        enigma: itemCountNamed(items, "enigma berry"),
+        liechi: itemCountNamed(items, "liechi berry"),
+        ganlon: itemCountNamed(items, "ganlon berry"),
+        petaya: itemCountNamed(items, "petaya berry"),
+        apicot: itemCountNamed(items, "apicot berry"),
+        salac: itemCountNamed(items, "salac berry"),
+        starf: itemCountNamed(items, "starf berry"),
+        lansat: itemCountNamed(items, "lansat berry"),
+        lum: itemCountNamed(items, "lum berry")
+      },
+      items: {
+        reviver: itemCountNamed(items, "reviver seed"),
+        leftovers: itemCountNamed(items, "leftovers"),
+        shellBell: itemCountNamed(items, "shell bell"),
+        focusBand: itemCountNamed(items, "focus band"),
+        focusSash: itemCountNamed(items, "focus sash"),
+        quickClaw: itemCountNamed(items, "quick claw"),
+        kingsRock: itemCountNamed(items, "king's rock") + itemCountNamed(items, "kings rock"),
+        scopeLens: itemCountNamed(items, "scope lens") + itemCountNamed(items, "razor claw"),
+        wideLens: itemCountNamed(items, "wide lens"),
+        lifeOrb: itemCountNamed(items, "life orb")
+      }
+    };
+  }
+
+  function extractMoveEffects(move) {
+    var statEffects = [];
+    var recoil = null;
+    var drain = 0;
+    try {
+      var attrs = (move && move.attrs) || [];
+      var baseChance = (move && typeof move.chance === "number" && move.chance > 0) ? move.chance : 100;
+      for (var i = 0; i < attrs.length; i++) {
+        var a = attrs[i];
+        if (!a) continue;
+        var cname = a.constructor && a.constructor.name;
+        if (cname === "StatStageChangeAttr" || (Array.isArray(a.stats) && typeof a.stages === "number")) {
+          var filtered = [];
+          for (var si = 0; si < a.stats.length; si++) {
+            if (a.stats[si] >= 1 && a.stats[si] <= 5) filtered.push(a.stats[si]);
+          }
+          if (filtered.length > 0 && a.stages !== 0) {
+            statEffects.push({
+              stats: filtered,
+              stages: a.stages,
+              self: Boolean(a.selfTarget),
+              chance: a.selfTarget ? 100 : baseChance
+            });
+          }
+        } else if (cname === "RecoilAttr" || typeof a.damageRatio === "number") {
+          recoil = { ratio: a.damageRatio || 0.25, useHp: Boolean(a.useHp) };
+        } else if (cname === "HitHealAttr" || (typeof a.healRatio === "number" && a.healStat !== undefined)) {
+          drain = a.healRatio || 0.5;
+        }
+      }
+    } catch (_) {}
+    return { statEffects: statEffects, recoil: recoil, drain: drain };
+  }
+
+  function heldItemsSig(mon) {
+    try {
+      var list = serializeHeldItems(mon);
+      return list.map(function (it) { return it.name + ":" + it.count; }).join(",");
+    } catch (_) { return ""; }
   }
 
   function computeCatchValue(scene, enemy, hasIvScanner) {
@@ -1117,6 +1195,18 @@
       }
     }
 
+    var berryPouchStacks = 0;
+    try {
+      var modsBp = scene.modifiers || [];
+      for (var bpi = 0; bpi < modsBp.length; bpi++) {
+        var bpm = modsBp[bpi];
+        if (bpm && typeof bpm.pokemonId !== "number" && bpm.type && bpm.type.name === "Berry Pouch") {
+          berryPouchStacks += (bpm.getStackCount ? bpm.getStackCount() : (bpm.stackCount || 1));
+        }
+      }
+    } catch (_) {}
+    var berryPouchPct = Math.min(90, berryPouchStacks * 30);
+
     var seenSet = currentBattle.seenEnemyPartyMemberIds;
     var keyParts = [
       currentBattle.waveIndex || 0,
@@ -1126,22 +1216,21 @@
       tType || 0,
       playerStealthRock ? 1 : 0,
       playerSpikes,
+      berryPouchPct,
       currentBattle.enemySwitchCounter || 0
     ];
     for (var kp = 0; kp < alivePlayers.length; kp++) {
       var pl = alivePlayers[kp];
       var plSpd = (activeIds[pl.id] && pl.getEffectiveStat) ? pl.getEffectiveStat(5) : (pl.getStat ? pl.getStat(5) : 0);
-      var plItems = pl.getHeldItems ? pl.getHeldItems().length : 0;
-      keyParts.push(pl.id + ":" + pl.hp + ":" + (activeIds[pl.id] ? 1 : 0) + ":" + plSpd + ":" + plItems + ":" + (pl.status ? pl.status.effect : 0) + ":" + JSON.stringify(getStatStages(pl)));
+      keyParts.push(pl.id + ":" + pl.hp + ":" + (activeIds[pl.id] ? 1 : 0) + ":" + plSpd + ":" + heldItemsSig(pl) + ":" + (pl.status ? pl.status.effect : 0) + ":" + JSON.stringify(getStatStages(pl)));
     }
     for (var ke = 0; ke < aliveEnemies.length; ke++) {
       var en = aliveEnemies[ke];
       var enSeen = Boolean(activeEnemyIds[en.id] || (seenSet && seenSet.has && seenSet.has(en.id)));
       var seenMoveCount = Object.keys(getEnemySeenMoveIds(en, currentBattle.waveIndex || 0)).length;
       var enSpd = (activeEnemyIds[en.id] && en.getEffectiveStat) ? en.getEffectiveStat(5) : (en.getStat ? en.getStat(5) : 0);
-      var enItems = en.getHeldItems ? en.getHeldItems().length : 0;
       var enTrapped = Boolean(en.isTrapped && en.isTrapped());
-      keyParts.push(en.id + ":" + en.hp + ":" + (activeEnemyIds[en.id] ? 1 : 0) + ":" + (enSeen ? 1 : 0) + ":" + (en.waveData && en.waveData.abilityRevealed ? 1 : 0) + ":" + seenMoveCount + ":" + enSpd + ":" + enItems + ":" + (enTrapped ? 1 : 0) + ":" + (en.bossSegmentIndex || 0) + ":" + (en.status ? en.status.effect : 0) + ":" + JSON.stringify(getStatStages(en)));
+      keyParts.push(en.id + ":" + en.hp + ":" + (activeEnemyIds[en.id] ? 1 : 0) + ":" + (enSeen ? 1 : 0) + ":" + (en.waveData && en.waveData.abilityRevealed ? 1 : 0) + ":" + seenMoveCount + ":" + enSpd + ":" + heldItemsSig(en) + ":" + (enTrapped ? 1 : 0) + ":" + (en.bossSegmentIndex || 0) + ":" + (en.status ? en.status.effect : 0) + ":" + JSON.stringify(getStatStages(en)));
     }
     var planKey = keyParts.join("|");
     if (planKey === cachedPlanKey && cachedPlan) {
@@ -1176,7 +1265,9 @@
       var rockEff = 1;
       try { rockEff = p.getAttackTypeEffectiveness(5, { simulated: true }); } catch (_) {}
       var pTypes = p.getTypes({ returnOriginalTypesIfStellar: true }).map(typeName);
-      var isGrounded = pTypes.indexOf("FLYING") < 0 && !(p.getAbility && p.getAbility().name === "Levitate");
+      var pAbName = p.getAbility ? (p.getAbility().name || "") : "";
+      var isGrounded = pTypes.indexOf("FLYING") < 0 && pAbName !== "Levitate";
+      var pBag = buildSimBag(items);
       return {
         idx: idx,
         id: p.id,
@@ -1191,8 +1282,16 @@
         rockEff: rockEff,
         isGrounded: isGrounded,
         status: statusShort(p.status && p.status.effect),
-        hasSitrus: hasHeldItemNamed(items, "sitrus berry"),
-        hasReviver: hasHeldItemNamed(items, "reviver seed"),
+        hasSitrus: pBag.berries.sitrus > 0,
+        hasReviver: pBag.items.reviver > 0,
+        berries: pBag.berries,
+        simItems: pBag.items,
+        pinchThresh: pAbName === "Gluttony" ? 0.5 : 0.25,
+        cheekPouch: pAbName === "Cheek Pouch",
+        unaware: pAbName === "Unaware",
+        contrary: pAbName === "Contrary",
+        magicGuard: pAbName === "Magic Guard",
+        rockHead: pAbName === "Rock Head",
         moves: moves
       };
     });
@@ -1227,6 +1326,8 @@
         });
       } catch (_) {}
       var spd = (isAct && e.getEffectiveStat) ? e.getEffectiveStat(5) : (e.getStat ? e.getStat(5) : 50);
+      var eAbName = e.getAbility ? (e.getAbility().name || "") : "";
+      var eBag = buildSimBag(items);
       return {
         idx: idx,
         id: e.id,
@@ -1238,16 +1339,24 @@
         isActive: isAct,
         seen: seen,
         abilityRevealed: revealed,
-        ability: e.getAbility ? (e.getAbility().name || "") : "",
+        ability: eAbName,
         types: e.getTypes({ returnOriginalTypesIfStellar: true }).map(typeName),
         spd: spd,
         status: statusShort(e.status && e.status.effect),
         isBoss: Boolean(e.isBoss && e.isBoss()),
         bossSegments: (e.isBoss && e.isBoss()) ? e.bossSegments : 0,
         bossShields: (e.isBoss && e.isBoss()) ? e.bossSegmentIndex : 0,
-        hasSitrus: hasHeldItemNamed(items, "sitrus berry"),
-        hasReviver: hasHeldItemNamed(items, "reviver seed"),
-        hasStatBerry: hasHeldItemNamed(items, "starf") || hasHeldItemNamed(items, "liechi") || hasHeldItemNamed(items, "ganlon") || hasHeldItemNamed(items, "petaya") || hasHeldItemNamed(items, "apicot") || hasHeldItemNamed(items, "salac") || hasHeldItemNamed(items, "lansat"),
+        hasSitrus: eBag.berries.sitrus > 0,
+        hasReviver: eBag.items.reviver > 0,
+        hasStatBerry: (eBag.berries.starf + eBag.berries.liechi + eBag.berries.ganlon + eBag.berries.petaya + eBag.berries.apicot + eBag.berries.salac + eBag.berries.lansat) > 0,
+        berries: eBag.berries,
+        simItems: eBag.items,
+        pinchThresh: eAbName === "Gluttony" ? 0.5 : 0.25,
+        cheekPouch: eAbName === "Cheek Pouch",
+        unaware: eAbName === "Unaware",
+        contrary: eAbName === "Contrary",
+        magicGuard: eAbName === "Magic Guard",
+        rockHead: eAbName === "Rock Head",
         heldItems: items,
         moves: moves
       };
@@ -1273,11 +1382,13 @@
           var scRes = safeSimulateMoveDamage(pObj, eObj, m2, false, false);
           var frRes = eRev ? scRes : safeSimulateMoveDamage(pObj, eObj, m2, true, false);
           var meta = pNodes[pi2].moves[mi2] || {};
+          var mFx2 = extractMoveEffects(m2);
           if (scRes) {
             var mName2 = meta.name || pm2.getName();
             scoutList.push({
               name: mName2,
               type: meta.type || typeName(m2.type),
+              cat: m2.category,
               power: meta.power || 0,
               accuracy: meta.accuracy || 100,
               priority: meta.priority || 0,
@@ -1290,7 +1401,10 @@
               koText: scRes.koText,
               breaksShield: scRes.breaksShield,
               offDrop: OFF_DROP_MOVES[mName2] || 0,
-              failsIfHit: Boolean(FAILS_IF_HIT_MOVES[mName2])
+              failsIfHit: Boolean(FAILS_IF_HIT_MOVES[mName2]),
+              statEffects: mFx2.statEffects,
+              recoil: mFx2.recoil,
+              drain: mFx2.drain
             });
           }
           if (frRes) {
@@ -1298,6 +1412,7 @@
             fairList.push({
               name: mName2f,
               type: meta.type || typeName(m2.type),
+              cat: m2.category,
               power: meta.power || 0,
               accuracy: meta.accuracy || 100,
               priority: meta.priority || 0,
@@ -1310,7 +1425,10 @@
               koText: frRes.koText,
               breaksShield: frRes.breaksShield,
               offDrop: OFF_DROP_MOVES[mName2f] || 0,
-              failsIfHit: Boolean(FAILS_IF_HIT_MOVES[mName2f])
+              failsIfHit: Boolean(FAILS_IF_HIT_MOVES[mName2f]),
+              statEffects: mFx2.statEffects,
+              recoil: mFx2.recoil,
+              drain: mFx2.drain
             });
           }
         }
@@ -1337,9 +1455,11 @@
           var meta3 = eNodes[ei3].moves[mi3] || {};
           if (dRes) {
             var mName3 = meta3.name || pm3.getName();
+            var mFx3 = extractMoveEffects(m3);
             scoutMoves.push({
               name: mName3,
               type: meta3.type || typeName(m3.type),
+              cat: m3.category,
               power: meta3.power || 0,
               accuracy: meta3.accuracy || 100,
               priority: meta3.priority || 0,
@@ -1352,7 +1472,10 @@
               curPct: dRes.curPct,
               koText: dRes.koText,
               offDrop: OFF_DROP_MOVES[mName3] || 0,
-              failsIfHit: Boolean(FAILS_IF_HIT_MOVES[mName3])
+              failsIfHit: Boolean(FAILS_IF_HIT_MOVES[mName3]),
+              statEffects: mFx3.statEffects,
+              recoil: mFx3.recoil,
+              drain: mFx3.drain
             });
           }
         }
@@ -1408,6 +1531,7 @@
       trickRoom: trickRoom,
       isTrainer: isTrainer,
       isDouble: Boolean(currentBattle.double),
+      berryPouchPct: berryPouchPct,
       playerHazards: { stealthRock: playerStealthRock, spikes: playerSpikes },
       players: pNodes,
       enemies: eNodes,
