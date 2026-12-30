@@ -55,17 +55,17 @@
     padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 7px;
   }
 
-  /* Bottom Navigation Tabs (4 thumb-friendly buttons) */
+  /* Bottom Navigation Tabs (5 thumb-friendly buttons) */
   .nav {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
-    padding: 6px 9px 8px; background: #0f141e; border-top: 1px solid var(--border);
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px;
+    padding: 6px 8px 8px; background: #0f141e; border-top: 1px solid var(--border);
     flex-shrink: 0;
   }
   .nav-btn {
     appearance: none; border: 1px solid var(--border); background: var(--surface);
-    color: var(--muted); border-radius: 10px; padding: 8px 4px;
-    font-size: 11px; font-weight: 800; letter-spacing: 0.3px; cursor: pointer;
-    display: flex; align-items: center; justify-content: center; gap: 4px;
+    color: var(--muted); border-radius: 10px; padding: 8px 3px;
+    font-size: 10.5px; font-weight: 800; letter-spacing: 0.2px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 3px;
     transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
   .nav-btn.active { background: #1b2c48; border-color: var(--accent); color: #ffffff; }
@@ -302,6 +302,87 @@
     font-size: 10px; padding: 1px 5px; border-radius: 4px;
     background: #1b2230; border: 1px solid #2b364a; color: #c7d4e8;
   }
+  .item-chip.warn {
+    background: #332312; border-color: #7d5324; color: #ffd070; font-weight: 700;
+  }
+  .item-chip.upgrade {
+    background: #143521; border-color: #2f8c53; color: #86f7ad; font-weight: 800;
+  }
+  .item-chip.shiny-up {
+    background: #3a3010; border-color: #c29b27; color: #ffe270; font-weight: 800;
+  }
+
+  /* Trainer Roster Bar */
+  .roster-bar {
+    display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px;
+  }
+  .roster-chip {
+    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 5px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+    display: inline-flex; align-items: center; gap: 3px;
+  }
+  .roster-chip.active-foe { border-color: var(--orange); background: #2e1f14; color: #ffc794; }
+  .roster-chip.fainted { opacity: 0.42; text-decoration: line-through; }
+  .roster-chip.hidden-foe { color: var(--muted); border-style: dashed; }
+
+  /* Tactical Plan & Simulator Tab */
+  .mode-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .mode-pill {
+    font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  }
+  .mode-fair { background: #143320; border: 1px solid #2f8f52; color: #7ef2a6; }
+  .mode-scout { background: #3b2410; border: 1px solid #b5762b; color: #ffd070; }
+  .win-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+  .win-big { font-size: 20px; font-weight: 900; letter-spacing: -0.3px; }
+  .win-bar-track { height: 8px; background: #1e2636; border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
+  .win-bar-fill { height: 100%; border-radius: 999px; transition: width 0.2s; }
+  .play-list { display: flex; flex-direction: column; gap: 5px; }
+  .play-row {
+    background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    border-radius: 7px; padding: 5px 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  }
+  .play-row.best { border-left-color: var(--green); background: #13221c; }
+  .play-row.pivot { border-left-color: var(--cyan); }
+  .play-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .play-title { font-size: 11.5px; font-weight: 800; color: var(--text); }
+  .play-sub { font-size: 10px; color: var(--muted); }
+  .play-stat { text-align: right; flex-shrink: 0; }
+  .play-pct { font-size: 13px; font-weight: 900; }
+
+  .bench-table { display: flex; flex-direction: column; gap: 4px; }
+  .bench-row {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px;
+    padding: 5px 7px; display: grid; grid-template-columns: 1.25fr 1fr 1fr auto; gap: 5px; align-items: center;
+    font-size: 10.5px;
+  }
+  .bench-row.active-row { border-color: var(--accent); background: #152136; }
+  .bench-row.pivot-row { border-color: #2c7a82; background: #11242b; }
+  .verdict { font-size: 9.5px; font-weight: 900; padding: 2px 5px; border-radius: 4px; white-space: nowrap; text-align: center; }
+  .v-pivot { background: #12363d; color: #6ef2ff; border: 1px solid #2b8f9c; }
+  .v-sweep { background: #143822; color: #6ef09a; border: 1px solid #2e8f52; }
+  .v-win { background: #193026; color: #8ee8b0; border: 1px solid #2b6e4a; }
+  .v-check { background: #332a12; color: #ffd866; border: 1px solid #8a6e24; }
+  .v-lose { background: #3b191b; color: #ff8e94; border: 1px solid #9c3339; }
+
+  .matrix-wrap { overflow-x: auto; }
+  .matrix-tbl { width: 100%; border-collapse: collapse; font-size: 10px; }
+  .matrix-tbl th, .matrix-tbl td { padding: 4px 5px; border: 1px solid #222d40; text-align: center; white-space: nowrap; }
+  .matrix-tbl th { background: #161f2e; color: var(--muted); font-weight: 800; }
+  .matrix-tbl td.m-name { text-align: left; font-weight: 700; color: var(--text); background: #131a27; }
+  .m-ohko { background: #143822; color: #6ef09a; font-weight: 900; }
+  .m-win { background: #172e25; color: #95eab7; font-weight: 800; }
+  .m-even { background: #2d2614; color: #f2d479; font-weight: 700; }
+  .m-lose { background: #36191c; color: #ff949a; font-weight: 700; }
+  .m-imm { background: #12333b; color: #75ebff; font-weight: 900; }
+
+  .boss-check-row {
+    display: flex; align-items: flex-start; gap: 6px; padding: 4px 6px;
+    background: var(--surface-2); border-radius: 6px; font-size: 10.5px; margin-top: 4px;
+  }
+  .bc-icon { font-weight: 900; flex-shrink: 0; width: 14px; text-align: center; }
+  .bc-ok { color: var(--green); }
+  .bc-warn { color: var(--yellow); }
+  .bc-no { color: var(--red); }
 
   .empty-state {
     flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -330,6 +411,7 @@
 
   <div class="nav">
     <button class="nav-btn active" data-tab="battle">⚔️ BATTLE</button>
+    <button class="nav-btn" data-tab="plan">🧠 PLAN</button>
     <button class="nav-btn" data-tab="shop" id="nav-shop">🛒 SHOP</button>
     <button class="nav-btn" data-tab="biome">🗺️ BIOME</button>
     <button class="nav-btn" data-tab="party">🎒 PARTY</button>
@@ -346,6 +428,10 @@
   var targetBiomeId = null;
   var routePickerOpen = false;
   var missingOnly = false;
+  var fullScout = false;
+  var simNonce = 0;
+  var cachedSimKey = "";
+  var cachedSimResult = null;
   var selectedEnemyIdx = 0;
   var wasShopActive = false;
 
@@ -460,8 +546,78 @@
     } else {
       waveEl.textContent = r.gameMode || "PokéRogue Duo";
       biomeEl.textContent = r.biomeName || "Ready";
-      rightEl.innerHTML = '<span class="pill">Duo V2</span>';
+      rightEl.innerHTML = '<span class="pill">Duo V3</span>';
     }
+  }
+
+  function isDangerEnemyItem(name) {
+    var n = String(name || "").toLowerCase();
+    return n.indexOf("reviver") >= 0 || n.indexOf("focus") >= 0 || n.indexOf("sitrus") >= 0
+      || n.indexOf("lum") >= 0 || n.indexOf("starf") >= 0 || n.indexOf("liechi") >= 0
+      || n.indexOf("ganlon") >= 0 || n.indexOf("petaya") >= 0 || n.indexOf("apicot") >= 0
+      || n.indexOf("salac") >= 0 || n.indexOf("lansat") >= 0 || n.indexOf("enigma") >= 0;
+  }
+
+  function renderEnemyItemsStrip(items) {
+    if (!items || items.length === 0) return "";
+    return '<div class="items-row" style="margin-top:5px">'
+      + '<span style="font-size:10px;color:var(--muted);font-weight:700">🎒</span>'
+      + items.map(function (it) {
+          var cls = isDangerEnemyItem(it.name) ? "item-chip warn" : "item-chip";
+          return '<span class="' + cls + '">' + esc(it.name) + (it.count > 1 ? ' ×' + it.count : '') + '</span>';
+        }).join("")
+      + '</div>';
+  }
+
+  function renderCatchValueStrip(cv, abilityRevealed) {
+    if (!cv) return "";
+    var chips = [];
+    if (cv.isNewStarter) chips.push('<span class="item-chip upgrade">★ NEW STARTER</span>');
+    else if (cv.isNewDex) chips.push('<span class="item-chip upgrade">○ NEW DEX EVO</span>');
+    if (cv.isNewShiny) chips.push('<span class="item-chip shiny-up">★ NEW T' + cv.shinyTier + ' SHINY!</span>');
+    if (cv.isNewForm) chips.push('<span class="item-chip upgrade">NEW FORM!</span>');
+    if (cv.isNewNature) chips.push('<span class="item-chip">New Nature</span>');
+    if (cv.isNewHA && (abilityRevealed || fullScout)) {
+      chips.push('<span class="item-chip shiny-up">★ NEW HIDDEN ABILITY!</span>');
+    }
+    var showIvs = Boolean(cv.hasIvScanner || fullScout);
+    if (showIvs && cv.ivUpgrades && cv.ivUpgrades.length > 0) {
+      var upText = cv.ivUpgrades.slice(0, 3).map(function (u) {
+        return u.stat + ' +' + u.delta + ' (' + u.wild + ')';
+      }).join(', ');
+      if (cv.ivUpgrades.length > 3) upText += ' +' + (cv.ivUpgrades.length - 3) + ' more';
+      chips.push('<span class="item-chip upgrade">⬆ IVs: ' + esc(upText) + '</span>');
+    }
+    if (showIvs && cv.perfectCount > 0) {
+      chips.push('<span class="item-chip shiny-up">' + cv.perfectCount + '×31 IV</span>');
+    }
+    if (cv.candyCount > 0) {
+      chips.push('<span class="item-chip">🍬 ' + cv.candyCount + '</span>');
+    }
+    if (chips.length === 0) return "";
+    return '<div class="items-row" style="margin-top:5px">' + chips.join("") + '</div>';
+  }
+
+  function renderTrainerRosterBar(b) {
+    if (!b || !b.isTrainer || !b.enemyRoster || b.enemyRoster.length === 0) return "";
+    var alive = 0;
+    for (var i = 0; i < b.enemyRoster.length; i++) {
+      if (!b.enemyRoster[i].isFainted) alive++;
+    }
+    var chips = b.enemyRoster.map(function (ep) {
+      if (!ep.seen && !fullScout) {
+        return '<span class="roster-chip hidden-foe">?</span>';
+      }
+      var cls = "roster-chip" + (ep.isActive ? " active-foe" : "") + (ep.isFainted ? " fainted" : "");
+      return '<span class="' + cls + '">' + esc(ep.name) + (ep.isFainted ? ' ✕' : (' ' + ep.hpPct + '%')) + '</span>';
+    }).join("");
+    return '<div class="card compact">'
+      + '<div class="card-header" style="margin-bottom:3px">'
+      +   '<div class="section-title" style="margin:0">🧢 ' + esc(b.trainerName || "Trainer") + ' Team (' + alive + '/' + b.enemyRoster.length + ' alive)</div>'
+      +   '<span class="mode-pill ' + (fullScout ? 'mode-scout' : 'mode-fair') + '" data-toggle-scout="1" style="cursor:pointer">' + (fullScout ? 'Full-Scout' : 'Fair Mode') + '</span>'
+      + '</div>'
+      + '<div class="roster-bar">' + chips + '</div>'
+      + '</div>';
   }
 
   function renderStagePills(stages) {
@@ -589,13 +745,17 @@
         fieldPills.push('<span class="pill">' + esc(tg.side) + ': ' + esc(tg.name) + (tg.turns > 0 ? ' (' + tg.turns + 't)' : '') + '</span>');
       }
     }
-    if (b.isTrainer && b.trainerName) {
-      fieldPills.unshift('<span class="pill milestone">🧢 ' + esc(b.trainerName) + '</span>');
-    } else if (b.isMystery) {
+    if (b.isMystery) {
       fieldPills.unshift('<span class="pill luck">❓ Mystery Encounter</span>');
+    } else if (b.isTrainer && b.trainerName && (!b.enemyRoster || b.enemyRoster.length === 0)) {
+      fieldPills.unshift('<span class="pill milestone">🧢 ' + esc(b.trainerName) + '</span>');
     }
     if (fieldPills.length > 0) {
       parts.push('<div class="field-strip">' + fieldPills.join("") + '</div>');
+    }
+
+    if (b.isTrainer) {
+      parts.push(renderTrainerRosterBar(b));
     }
 
     if (!b.enemies || b.enemies.length === 0) {
@@ -657,6 +817,8 @@
         +   '<span>· ' + esc(e.nature) + (isMultiEnemy ? ' · Spd <strong>' + e.effectiveStats.spd + '</strong>' : '') + '</span>'
         + '</div>'
         + (Object.keys(e.statStages || {}).length > 0 ? '<div class="meta-row">' + renderStagePills(e.statStages) + '</div>' : '')
+        + renderEnemyItemsStrip(e.heldItems)
+        + (!b.isTrainer ? renderCatchValueStrip(e.catchValue, e.abilityRevealed) : '')
         + renderEffMatrix(e.typeChart, isMultiEnemy)
         + renderCatchStrip(e, isMultiEnemy)
         + '</div>');
@@ -670,6 +832,510 @@
     // Focused Move Matchups section (single enemy or tapped double-battle target)
     var focusedEnemy = b.enemies[selectedEnemyIdx] || b.enemies[0];
     parts.push(renderMoveMatchupSection(focusedEnemy));
+
+    return parts.join("");
+  }
+
+  // ── Tactical Advisor, Counter-Swap Planner & Monte Carlo Simulator ──
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function getPlayerMovesVs(plan, pIdx, eIdx, scout) {
+    var cell = plan.pToE && plan.pToE[pIdx] && plan.pToE[pIdx][eIdx];
+    if (!cell) return [];
+    return (scout ? cell.scout : cell.fair) || [];
+  }
+
+  function getEnemyMovesVs(plan, eIdx, pIdx, scout) {
+    var cell = plan.eToP && plan.eToP[eIdx] && plan.eToP[eIdx][pIdx];
+    if (!cell) return [];
+    if (scout) {
+      if (cell.scout && cell.scout.length > 0) return cell.scout;
+      return cell.estStab ? [cell.estStab] : [];
+    }
+    var seen = [];
+    if (cell.scout) {
+      for (var i = 0; i < cell.scout.length; i++) {
+        if (cell.scout[i].seen) seen.push(cell.scout[i]);
+      }
+    }
+    if (seen.length > 0) return seen;
+    return cell.estStab ? [cell.estStab] : [];
+  }
+
+  function pickBestMove(moves) {
+    var best = null;
+    var bestExp = -1;
+    for (var i = 0; i < moves.length; i++) {
+      var m = moves[i];
+      var acc = Math.min(100, Math.max(10, m.accuracy || 100)) / 100;
+      var exp = ((m.minDmg + m.maxDmg) * 0.5) * acc;
+      if (exp > bestExp) { bestExp = exp; best = m; }
+    }
+    return best;
+  }
+
+  function applyHit(defender, move, rng) {
+    if (!move || move.maxDmg <= 0) return 0;
+    var acc = move.accuracy > 0 ? move.accuracy : 100;
+    if (acc < 100 && rng() * 100 >= acc) return 0;
+    var roll = 0.85 + rng() * 0.15;
+    var crit = rng() < (1 / 24) ? 1.5 : 1;
+    var dmg = Math.max(1, Math.floor(move.maxDmg * roll * crit));
+
+    // Boss shield threshold clamping
+    if (defender.isBoss && defender.bossSegments > 1 && defender.shields > 0) {
+      var segSize = defender.maxHp / defender.bossSegments;
+      var threshold = Math.floor(defender.shields * segSize);
+      if (defender.hp - dmg <= threshold) {
+        defender.hp = Math.max(1, threshold);
+        defender.shields--;
+        return dmg;
+      }
+    }
+
+    defender.hp = Math.max(0, defender.hp - dmg);
+    if (defender.hp > 0 && defender.hasSitrus && defender.hp <= defender.maxHp * 0.5) {
+      defender.hasSitrus = false;
+      defender.hp = Math.min(defender.maxHp, defender.hp + Math.floor(defender.maxHp * 0.25));
+    }
+    if (defender.hp <= 0 && defender.hasReviver) {
+      defender.hasReviver = false;
+      defender.hp = Math.max(1, Math.floor(defender.maxHp * 0.5));
+    }
+    return dmg;
+  }
+
+  function pairScoreForSim(plan, pIdx, eIdx, scout) {
+    var p = plan.players[pIdx], e = plan.enemies[eIdx];
+    var pm = pickBestMove(getPlayerMovesVs(plan, pIdx, eIdx, scout));
+    var em = pickBestMove(getEnemyMovesVs(plan, eIdx, pIdx, scout));
+    var pPct = pm ? (pm.maxDmg / Math.max(1, e.maxHp)) : 0;
+    var ePct = em ? (em.maxDmg / Math.max(1, p.maxHp)) : 0;
+    var faster = plan.trickRoom ? (p.spd < e.spd) : (p.spd >= e.spd);
+    return (pPct * 1.4) - (ePct * 1.1) + (faster ? 0.15 : -0.1);
+  }
+
+  function simulateBattleRollout(plan, visibleEnemyIndices, activePIdx, activeEIdx, turn1Action, scout, rng) {
+    var pState = plan.players.map(function (p) {
+      return { idx: p.idx, hp: p.hp, maxHp: p.maxHp, spd: p.spd, isBoss: false, bossSegments: 0, shields: 0, hasSitrus: p.hasSitrus, hasReviver: p.hasReviver };
+    });
+    var eState = visibleEnemyIndices.map(function (ei) {
+      var e = plan.enemies[ei];
+      return { idx: ei, hp: e.hp, maxHp: e.maxHp, spd: e.spd, isBoss: e.isBoss, bossSegments: e.bossSegments, shields: e.bossShields, hasSitrus: e.hasSitrus, hasReviver: e.hasReviver };
+    });
+
+    var pCur = activePIdx;
+    var eCurPos = 0;
+    for (var k = 0; k < eState.length; k++) {
+      if (eState[k].idx === activeEIdx) { eCurPos = k; break; }
+    }
+
+    function nextAlivePlayer(eRealIdx) {
+      var bestI = -1, bestS = -999;
+      for (var i = 0; i < pState.length; i++) {
+        if (pState[i].hp <= 0) continue;
+        var sc = pairScoreForSim(plan, i, eRealIdx, scout);
+        if (sc > bestS) { bestS = sc; bestI = i; }
+      }
+      return bestI;
+    }
+
+    function nextAliveEnemy(pRealIdx) {
+      var bestK = -1, bestS = -999;
+      for (var i = 0; i < eState.length; i++) {
+        if (eState[i].hp <= 0) continue;
+        var sc = -pairScoreForSim(plan, pRealIdx, eState[i].idx, scout);
+        if (sc > bestS) { bestS = sc; bestK = i; }
+      }
+      return bestK;
+    }
+
+    for (var turn = 0; turn < 45; turn++) {
+      var pMon = pState[pCur];
+      var eMon = eState[eCurPos];
+      if (!pMon || pMon.hp <= 0) {
+        pCur = nextAlivePlayer(eMon.idx);
+        if (pCur < 0) break;
+        pMon = pState[pCur];
+      }
+      if (!eMon || eMon.hp <= 0) {
+        eCurPos = nextAliveEnemy(pCur);
+        if (eCurPos < 0) break;
+        eMon = eState[eCurPos];
+      }
+
+      var eMoves = getEnemyMovesVs(plan, eMon.idx, pCur, scout);
+      var eMove = pickBestMove(eMoves);
+      if (eMoves.length > 1 && rng() < 0.18) {
+        eMove = eMoves[Math.floor(rng() * eMoves.length)];
+      }
+
+      if (turn === 0 && turn1Action && turn1Action.type === "switch") {
+        pCur = turn1Action.targetPIdx;
+        pMon = pState[pCur];
+        // Double-switch: if AI is predicted to switch on Turn 1 in Full-Scout, both switch cleanly
+        if (scout && plan.trainerSwitch && plan.trainerSwitch.switchLikely && plan.trainerSwitch.topBench) {
+          var dsIdx = plan.trainerSwitch.topBench.enemyIdx;
+          for (var dk = 0; dk < eState.length; dk++) {
+            if (eState[dk].idx === dsIdx && eState[dk].hp > 0) { eCurPos = dk; break; }
+          }
+          continue;
+        }
+        // Otherwise enemy attacks the incoming mon on switch-in
+        var eMoveOnSwitch = pickBestMove(getEnemyMovesVs(plan, eMon.idx, pCur, scout));
+        applyHit(pMon, eMoveOnSwitch, rng);
+        continue;
+      }
+
+      // On Turn 1 in Full-Scout mode, if PokéRogue's trainer AI is predicted to switch,
+      // model the enemy switching to topBench BEFORE our attack lands (true switch-in prediction!)
+      if (turn === 0 && scout && plan.trainerSwitch && plan.trainerSwitch.switchLikely && plan.trainerSwitch.topBench) {
+        var swTargetIdx = plan.trainerSwitch.topBench.enemyIdx;
+        var swPos = -1;
+        for (var sk = 0; sk < eState.length; sk++) {
+          if (eState[sk].idx === swTargetIdx && eState[sk].hp > 0) { swPos = sk; break; }
+        }
+        if (swPos >= 0 && swPos !== eCurPos) {
+          eCurPos = swPos;
+          eMon = eState[eCurPos];
+          // Our Turn-1 move hits the incoming switch-in mon!
+          var pMoveVsIn = null;
+          if (turn1Action && turn1Action.type === "move" && turn1Action.move) {
+            var movesVsIn = getPlayerMovesVs(plan, pCur, eMon.idx, scout);
+            for (var mi = 0; mi < movesVsIn.length; mi++) {
+              if (movesVsIn[mi].name === turn1Action.move.name) { pMoveVsIn = movesVsIn[mi]; break; }
+            }
+          }
+          applyHit(eMon, pMoveVsIn, rng);
+          continue;
+        }
+      }
+
+      var pMove = (turn === 0 && turn1Action && turn1Action.type === "move")
+        ? turn1Action.move
+        : pickBestMove(getPlayerMovesVs(plan, pCur, eMon.idx, scout));
+
+      var pPrio = pMove ? (pMove.priority || 0) : 0;
+      var ePrio = eMove ? (eMove.priority || 0) : 0;
+      var pFirst;
+      if (pPrio !== ePrio) pFirst = pPrio > ePrio;
+      else if (pMon.spd !== eMon.spd) pFirst = plan.trickRoom ? (pMon.spd < eMon.spd) : (pMon.spd > eMon.spd);
+      else pFirst = rng() < 0.5;
+
+      if (pFirst) {
+        applyHit(eMon, pMove, rng);
+        if (eMon.hp > 0) applyHit(pMon, eMove, rng);
+      } else {
+        applyHit(pMon, eMove, rng);
+        if (pMon.hp > 0) applyHit(eMon, pMove, rng);
+      }
+    }
+
+    var pAlive = 0, eAlive = 0, pHpRatioSum = 0;
+    for (var pa = 0; pa < pState.length; pa++) {
+      if (pState[pa].hp > 0) {
+        pAlive++;
+        pHpRatioSum += (pState[pa].hp / Math.max(1, pState[pa].maxHp));
+      }
+    }
+    for (var ea = 0; ea < eState.length; ea++) if (eState[ea].hp > 0) eAlive++;
+    var hpPct = Math.round((pHpRatioSum / Math.max(1, pState.length)) * 100);
+    return { won: eAlive === 0 && pAlive > 0, survivors: pAlive, hpPct: hpPct };
+  }
+
+  function runTacticalAnalysis(plan, scout) {
+    if (!plan || !plan.players || !plan.enemies || plan.players.length === 0 || plan.enemies.length === 0) return null;
+
+    var key = [
+      scout ? 1 : 0, simNonce, plan.trickRoom ? 1 : 0,
+      plan.players.map(function (p) { return p.id + ":" + p.hp + ":" + (p.isActive ? 1 : 0); }).join(","),
+      plan.enemies.map(function (e) { return e.id + ":" + e.hp + ":" + (e.seen ? 1 : 0) + ":" + e.bossShields + ":" + (e.isActive ? 1 : 0); }).join(",")
+    ].join("|");
+    if (key === cachedSimKey && cachedSimResult) return cachedSimResult;
+
+    var activePIdx = 0;
+    for (var i = 0; i < plan.players.length; i++) if (plan.players[i].isActive) { activePIdx = i; break; }
+    var activeEIdx = 0;
+    for (var j = 0; j < plan.enemies.length; j++) if (plan.enemies[j].isActive) { activeEIdx = j; break; }
+
+    var visEnemies = [];
+    for (var ve = 0; ve < plan.enemies.length; ve++) {
+      if (scout || plan.enemies[ve].seen || plan.enemies[ve].isActive) visEnemies.push(ve);
+    }
+    if (visEnemies.length === 0) visEnemies.push(activeEIdx);
+    var hiddenEnemyCount = plan.enemies.length - visEnemies.length;
+
+    // Seed deterministic PRNG from battle state + simNonce
+    var seed = 1337 + simNonce * 7919 + plan.players[activePIdx].hp * 31 + plan.enemies[activeEIdx].hp * 97;
+    var rng = mulberry32(seed);
+
+    // Active enemy's top threat against active player (for immunity pivot detection)
+    var threatVsActive = pickBestMove(getEnemyMovesVs(plan, activeEIdx, activePIdx, scout));
+
+    // Evaluate all candidate Turn-1 actions
+    var candidates = [];
+    var activeMoves = getPlayerMovesVs(plan, activePIdx, activeEIdx, scout);
+    for (var m = 0; m < activeMoves.length; m++) {
+      var mv = activeMoves[m];
+      if (mv.maxDmg <= 0) continue;
+      candidates.push({
+        type: "move",
+        label: "⚔️ " + mv.name,
+        detail: mv.koText + (mv.accuracy < 100 ? (" · " + mv.accuracy + "% acc") : ""),
+        move: mv
+      });
+    }
+    for (var b = 0; b < plan.players.length; b++) {
+      if (b === activePIdx) continue;
+      var benchMon = plan.players[b];
+      var inThreat = pickBestMove(getEnemyMovesVs(plan, activeEIdx, b, scout));
+      var reply = pickBestMove(getPlayerMovesVs(plan, b, activeEIdx, scout));
+      var nullifies = Boolean(threatVsActive && inThreat && threatVsActive.type && getEnemyMovesVs(plan, activeEIdx, b, scout).some(function (em) {
+        return em.name === threatVsActive.name && em.eff === 0;
+      }));
+      var detail = nullifies
+        ? ("0× Nullifies " + threatVsActive.name + "!")
+        : ("Takes " + (inThreat ? inThreat.maxPct : 0) + "% · Reply: " + (reply ? (reply.name + " " + reply.koText) : "—"));
+      candidates.push({
+        type: "switch",
+        label: "🔄 Swap → " + benchMon.name,
+        detail: detail,
+        isPivot: nullifies || (inThreat && inThreat.maxPct <= 15),
+        targetPIdx: b
+      });
+    }
+
+    var TRIALS = 140;
+    for (var c = 0; c < candidates.length; c++) {
+      var wins = 0, survSum = 0, hpSum = 0;
+      for (var t = 0; t < TRIALS; t++) {
+        var r = simulateBattleRollout(plan, visEnemies, activePIdx, activeEIdx, candidates[c], scout, rng);
+        if (r.won) wins++;
+        survSum += r.survivors;
+        hpSum += r.hpPct;
+      }
+      candidates[c].winPct = Math.round((wins / TRIALS) * 100);
+      candidates[c].avgSurv = (survSum / TRIALS).toFixed(1);
+      candidates[c].avgHpPct = Math.round(hpSum / TRIALS);
+    }
+
+    candidates.sort(function (a, b) {
+      if (b.winPct !== a.winPct) return b.winPct - a.winPct;
+      if (Number(b.avgSurv) !== Number(a.avgSurv)) return Number(b.avgSurv) - Number(a.avgSurv);
+      return (b.avgHpPct || 0) - (a.avgHpPct || 0);
+    });
+
+    // Bench evaluation vs active enemy
+    var activeE = plan.enemies[activeEIdx];
+    var benchEval = plan.players.map(function (p, idx) {
+      var inMoves = getEnemyMovesVs(plan, activeEIdx, idx, scout);
+      var worstIn = pickBestMove(inMoves);
+      var bestOut = pickBestMove(getPlayerMovesVs(plan, idx, activeEIdx, scout));
+      var faster = plan.trickRoom ? (p.spd < activeE.spd) : (p.spd > activeE.spd);
+      var inPct = worstIn ? Math.round((worstIn.maxDmg / Math.max(1, p.hp)) * 100) : 0;
+      var outPct = bestOut ? Math.round((bestOut.maxDmg / Math.max(1, activeE.hp)) * 100) : 0;
+      var nullifiesActiveThreat = Boolean(idx !== activePIdx && threatVsActive && inMoves.some(function (em) {
+        return em.name === threatVsActive.name && em.eff === 0;
+      }));
+
+      var verdict, vCls, rank;
+      if (nullifiesActiveThreat && outPct >= 40) { verdict = "🛡 FREE PIVOT"; vCls = "v-pivot"; rank = 6; }
+      else if (outPct >= 100 && faster && !activeE.bossShields) { verdict = "⚡ SWEEPS"; vCls = "v-sweep"; rank = 5; }
+      else if (inPct === 0 && outPct > 0) { verdict = "🛡 IMMUNE"; vCls = "v-pivot"; rank = 5; }
+      else if ((outPct >= 100 && inPct < 100) || (outPct >= 50 && inPct < 45)) { verdict = "✓ WINS 1v1"; vCls = "v-win"; rank = 4; }
+      else if (inPct < 60 && outPct >= 35) { verdict = "~ CHECK"; vCls = "v-check"; rank = 3; }
+      else { verdict = "✕ RISKY"; vCls = "v-lose"; rank = 1; }
+
+      return {
+        p: p, idx: idx, isActive: idx === activePIdx,
+        worstIn: worstIn, bestOut: bestOut, faster: faster,
+        inPct: inPct, outPct: outPct, nullifies: nullifiesActiveThreat,
+        verdict: verdict, vCls: vCls, rank: rank
+      };
+    });
+    benchEval.sort(function (a, b) {
+      if (b.rank !== a.rank) return b.rank - a.rank;
+      return (b.outPct - b.inPct) - (a.outPct - a.inPct);
+    });
+
+    var bestCand = candidates[0] || null;
+    cachedSimKey = key;
+    cachedSimResult = {
+      activePIdx: activePIdx,
+      activeEIdx: activeEIdx,
+      visEnemies: visEnemies,
+      hiddenEnemyCount: hiddenEnemyCount,
+      winPct: bestCand ? bestCand.winPct : 0,
+      avgSurv: bestCand ? bestCand.avgSurv : "0.0",
+      topPlays: candidates.slice(0, 3),
+      benchEval: benchEval,
+      threatVsActive: threatVsActive
+    };
+    return cachedSimResult;
+  }
+
+  function renderBossPrepCards(bossPrep) {
+    if (!bossPrep || bossPrep.length === 0) return "";
+    return bossPrep.map(function (bp) {
+      var rows = bp.items.map(function (it) {
+        var icon = it.ok ? "✓" : (it.warn ? "~" : "✕");
+        var cls = it.ok ? "bc-ok" : (it.warn ? "bc-warn" : "bc-no");
+        return '<div class="boss-check-row">'
+          + '<span class="bc-icon ' + cls + '">' + icon + '</span>'
+          + '<div><strong>' + esc(it.label) + ':</strong> <span style="color:var(--muted)">' + esc(it.detail) + '</span></div>'
+          + '</div>';
+      }).join("");
+      return '<div class="card compact">'
+        + '<div class="card-header" style="margin-bottom:2px">'
+        +   '<div class="section-title" style="margin:0">👑 ' + esc(bp.boss) + ' Readiness</div>'
+        +   '<span class="pill milestone">' + (bp.inWaves === 0 ? 'NOW!' : ('in ' + bp.inWaves + 'w')) + '</span>'
+        + '</div>'
+        + '<div class="meta-row" style="margin-top:0;font-size:10px">' + esc(bp.note) + '</div>'
+        + rows
+        + '</div>';
+    }).join("");
+  }
+
+  function renderPlanTab() {
+    var parts = [];
+    var plan = state && state.plan;
+    var bossPrep = state && state.bossPrep;
+
+    // Mode Header
+    parts.push('<div class="card compact"><div class="mode-bar">'
+      + '<div style="display:flex;align-items:center;gap:6px">'
+      +   '<span style="font-weight:800;font-size:12.5px">🧠 Tactical Planner</span>'
+      +   '<span class="mode-pill ' + (fullScout ? 'mode-scout' : 'mode-fair') + '">' + (fullScout ? 'Full-Scout (All Info)' : 'Fair Mode (No Spoilers)') + '</span>'
+      + '</div>'
+      + '<div style="display:flex;gap:5px">'
+      +   '<button class="nav-btn" style="padding:4px 8px;font-size:10px" data-toggle-scout="1">' + (fullScout ? 'Switch to Fair' : 'Full-Scout') + '</button>'
+      +   (plan ? '<button class="nav-btn" style="padding:4px 8px;font-size:10px" data-resim="1">🎲 Re-Sim</button>' : '')
+      + '</div>'
+      + '</div></div>');
+
+    if (!state || state.screen !== "battle" || !plan) {
+      parts.push('<div class="card"><div class="empty-state" style="padding:14px 8px">'
+        + '<div class="empty-title" style="font-size:15px">No Active Battle to Simulate</div>'
+        + '<div>Start or enter a battle to run Win% simulation, Counter-Swap pivots, and 6×N Team Matchups.</div>'
+        + '</div></div>');
+      if (bossPrep) parts.push(renderBossPrepCards(bossPrep));
+      return parts.join("");
+    }
+
+    var sim = runTacticalAnalysis(plan, fullScout);
+    if (sim) {
+      var winColor = sim.winPct >= 75 ? "#3fb950" : sim.winPct >= 45 ? "#e3b341" : "#f85149";
+      var swHtml = "";
+      if (plan.trainerSwitch) {
+        var ts = plan.trainerSwitch;
+        if (ts.switchLikely && ts.topBench) {
+          var nextName = (fullScout || ts.topBench.seen) ? ts.topBench.name : "a bench counter";
+          swHtml = '<span class="tag slower">⚠ AI likely switches → ' + esc(nextName) + '</span>';
+        } else {
+          swHtml = '<span class="tag faster">✓ AI likely stays in</span>';
+        }
+      }
+
+      var scopeNote = (!fullScout && sim.hiddenEnemyCount > 0)
+        ? ('Fair Mode: simulating active/seen foes only (' + sim.hiddenEnemyCount + ' unseen on bench — tap Full-Scout for 6v6 sim)')
+        : ('Monte Carlo est. (' + plan.players.length + 'v' + sim.visEnemies.length + ' · damage, speed, shields, berries)');
+
+      parts.push('<div class="card compact">'
+        + '<div class="win-banner">'
+        +   '<div><div class="win-big" style="color:' + winColor + '">' + sim.winPct + '% Win</div>'
+        +   '<div style="font-size:10.5px;color:var(--muted)">Avg survivors: <strong style="color:var(--text)">' + sim.avgSurv + '/' + plan.players.length + '</strong></div></div>'
+        +   '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">' + swHtml + '</div>'
+        + '</div>'
+        + '<div class="win-bar-track"><div class="win-bar-fill" style="width:' + sim.winPct + '%;background:' + winColor + '"></div></div>'
+        + '<div class="meta-row" style="margin-top:0;margin-bottom:6px;font-size:10px">' + esc(scopeNote) + '</div>'
+        + '<div class="section-title">Recommended Turn-1 Plays</div>'
+        + '<div class="play-list">'
+        + sim.topPlays.map(function (pl, idx) {
+            var rCls = "play-row" + (idx === 0 ? " best" : (pl.isPivot ? " pivot" : ""));
+            var pColor = pl.winPct >= 75 ? "#67eb96" : pl.winPct >= 45 ? "#ffd866" : "#ff8e94";
+            return '<div class="' + rCls + '">'
+              + '<div class="play-main">'
+              +   '<div class="play-title">#' + (idx + 1) + ' ' + esc(pl.label) + '</div>'
+              +   '<div class="play-sub">' + esc(pl.detail) + '</div>'
+              + '</div>'
+              + '<div class="play-stat">'
+              +   '<div class="play-pct" style="color:' + pColor + '">' + pl.winPct + '%</div>'
+              +   '<div class="play-sub">' + pl.avgSurv + ' alive · ' + (pl.avgHpPct || 0) + '% HP</div>'
+              + '</div>'
+              + '</div>';
+          }).join("")
+        + '</div>'
+        + '</div>');
+
+      // Counter-Swap & Bench Advisor vs Active Enemy
+      var activeEnemy = plan.enemies[sim.activeEIdx];
+      parts.push('<div class="card compact">'
+        + '<div class="section-title">Counter-Swaps & Pivots vs ' + esc(activeEnemy.name) + (fullScout ? '' : ' (Fair Est.)') + '</div>'
+        + '<div class="bench-table">'
+        + sim.benchEval.map(function (row) {
+            var rCls = "bench-row" + (row.isActive ? " active-row" : (row.nullifies ? " pivot-row" : ""));
+            var inTxt = row.worstIn
+              ? (row.worstIn.eff === 0 ? '<span style="color:#6ef2ff;font-weight:800">0× Immune</span>'
+                  : ('In: <strong>' + row.inPct + '%</strong> <span style="color:var(--muted)">(' + esc(row.worstIn.name) + ')</span>'))
+              : 'In: —';
+            var outTxt = row.bestOut
+              ? ('Out: <strong>' + esc(row.bestOut.koText) + '</strong> <span style="color:var(--muted)">(' + esc(row.bestOut.name) + ')</span>')
+              : 'Out: —';
+            return '<div class="' + rCls + '">'
+              + '<div><strong>' + esc(row.p.name) + '</strong>' + (row.isActive ? ' <span class="tag faster">IN</span>' : '')
+              +   '<div style="font-size:9.5px;color:var(--muted)">' + row.p.hpPct + '% HP · ' + (row.faster ? 'Faster' : 'Slower') + '</div></div>'
+              + '<div>' + inTxt + '</div>'
+              + '<div>' + outTxt + '</div>'
+              + '<span class="verdict ' + row.vCls + '">' + esc(row.verdict) + '</span>'
+              + '</div>';
+          }).join("")
+        + '</div></div>');
+
+      // Full Team 6xN Matchup Matrix
+      if (sim.visEnemies.length > 1 || plan.players.length > 1) {
+        var hdr = '<tr><th>Your Team</th>' + sim.visEnemies.map(function (ei) {
+          var en = plan.enemies[ei];
+          return '<th>' + esc(en.name.slice(0, 9)) + (en.isActive ? '★' : '') + '</th>';
+        }).join("") + '</tr>';
+
+        var bodyRows = plan.players.map(function (p, pi) {
+          var cells = sim.visEnemies.map(function (ei) {
+            var en = plan.enemies[ei];
+            var outM = pickBestMove(getPlayerMovesVs(plan, pi, ei, fullScout));
+            var inM = pickBestMove(getEnemyMovesVs(plan, ei, pi, fullScout));
+            var outPct = outM ? Math.round((outM.maxDmg / Math.max(1, en.hp)) * 100) : 0;
+            var inPct = inM ? Math.round((inM.maxDmg / Math.max(1, p.hp)) * 100) : 0;
+            var faster = plan.trickRoom ? (p.spd < en.spd) : (p.spd > en.spd);
+            var cls = "m-even", txt = outPct + "%";
+            if (inM && inM.eff === 0 && outPct > 0) { cls = "m-imm"; txt = "0×!"; }
+            else if (outPct >= 100 && faster) { cls = "m-ohko"; txt = "OHKO"; }
+            else if (outPct >= 100 && inPct < 100) { cls = "m-win"; txt = "OHKO"; }
+            else if (outPct >= 50 && inPct < 50) { cls = "m-win"; txt = "2HKO"; }
+            else if (inPct >= 100 && !faster) { cls = "m-lose"; txt = "LOSE"; }
+            else if (inPct > outPct + 25) { cls = "m-lose"; txt = "-" + inPct + "%"; }
+            return '<td class="' + cls + '">' + txt + '</td>';
+          }).join("");
+          return '<tr><td class="m-name">' + esc(p.name.slice(0, 11)) + '</td>' + cells + '</tr>';
+        }).join("");
+
+        parts.push('<div class="card compact">'
+          + '<div class="section-title">Team Matchup Grid (' + plan.players.length + 'v' + sim.visEnemies.length + ')</div>'
+          + '<div class="matrix-wrap"><table class="matrix-tbl"><thead>' + hdr + '</thead><tbody>' + bodyRows + '</tbody></table></div>'
+          + '</div>');
+      }
+    }
+
+    if (bossPrep) {
+      parts.push(renderBossPrepCards(bossPrep));
+    }
 
     return parts.join("");
   }
@@ -1001,6 +1667,10 @@
         + '</div></div>');
     }
 
+    if (state.bossPrep && state.bossPrep.length > 0) {
+      parts.push(renderBossPrepCards(state.bossPrep));
+    }
+
     return parts.join("");
   }
 
@@ -1010,6 +1680,8 @@
     var content = document.getElementById("content");
     if (activeTab === "battle") {
       content.innerHTML = renderBattleTab();
+    } else if (activeTab === "plan") {
+      content.innerHTML = renderPlanTab();
     } else if (activeTab === "shop") {
       content.innerHTML = renderShopTab();
     } else if (activeTab === "biome") {
@@ -1023,6 +1695,18 @@
     var tabBtn = ev.target.closest("[data-tab]");
     if (tabBtn) {
       activeTab = tabBtn.getAttribute("data-tab");
+      render();
+      return;
+    }
+    if (ev.target.closest("[data-toggle-scout]")) {
+      fullScout = !fullScout;
+      cachedSimKey = "";
+      render();
+      return;
+    }
+    if (ev.target.closest("[data-resim]")) {
+      simNonce++;
+      cachedSimKey = "";
       render();
       return;
     }
