@@ -923,9 +923,36 @@
     return (pPct * 1.4) - (ePct * 1.1) + (faster ? 0.15 : -0.1);
   }
 
+  function applySwitchHazards(pMon, hazards) {
+    if (!pMon || pMon.hp <= 0 || !hazards) return;
+    var dmg = 0;
+    if (hazards.stealthRock) {
+      dmg += Math.max(1, Math.floor(pMon.maxHp * 0.125 * (pMon.rockEff || 1)));
+    }
+    if (hazards.spikes > 0 && pMon.isGrounded) {
+      var frac = hazards.spikes === 1 ? (1 / 8) : hazards.spikes === 2 ? (1 / 6) : (1 / 4);
+      dmg += Math.max(1, Math.floor(pMon.maxHp * frac));
+    }
+    if (dmg > 0) {
+      pMon.hp = Math.max(0, pMon.hp - dmg);
+      if (pMon.hp > 0 && pMon.hasSitrus && pMon.hp <= pMon.maxHp * 0.5) {
+        pMon.hasSitrus = false;
+        pMon.hp = Math.min(pMon.maxHp, pMon.hp + Math.floor(pMon.maxHp * 0.25));
+      }
+      if (pMon.hp <= 0 && pMon.hasReviver) {
+        pMon.hasReviver = false;
+        pMon.hp = Math.max(1, Math.floor(pMon.maxHp * 0.5));
+      }
+    }
+  }
+
   function simulateBattleRollout(plan, visibleEnemyIndices, activePIdx, activeEIdx, turn1Action, scout, rng) {
     var pState = plan.players.map(function (p) {
-      return { idx: p.idx, hp: p.hp, maxHp: p.maxHp, spd: p.spd, isBoss: false, bossSegments: 0, shields: 0, hasSitrus: p.hasSitrus, hasReviver: p.hasReviver };
+      return {
+        idx: p.idx, hp: p.hp, maxHp: p.maxHp, spd: p.spd,
+        rockEff: p.rockEff != null ? p.rockEff : 1, isGrounded: p.isGrounded !== false,
+        isBoss: false, bossSegments: 0, shields: 0, hasSitrus: p.hasSitrus, hasReviver: p.hasReviver
+      };
     });
     var eState = visibleEnemyIndices.map(function (ei) {
       var e = plan.enemies[ei];
@@ -965,6 +992,8 @@
         pCur = nextAlivePlayer(eMon.idx);
         if (pCur < 0) break;
         pMon = pState[pCur];
+        applySwitchHazards(pMon, plan.playerHazards);
+        if (pMon.hp <= 0) continue;
       }
       if (!eMon || eMon.hp <= 0) {
         eCurPos = nextAliveEnemy(pCur);
@@ -981,6 +1010,7 @@
       if (turn === 0 && turn1Action && turn1Action.type === "switch") {
         pCur = turn1Action.targetPIdx;
         pMon = pState[pCur];
+        applySwitchHazards(pMon, plan.playerHazards);
         // Double-switch: if AI is predicted to switch on Turn 1 in Full-Scout, both switch cleanly
         if (scout && plan.trainerSwitch && plan.trainerSwitch.switchLikely && plan.trainerSwitch.topBench) {
           var dsIdx = plan.trainerSwitch.topBench.enemyIdx;
@@ -989,6 +1019,7 @@
           }
           continue;
         }
+        if (pMon.hp <= 0) continue;
         // Otherwise enemy attacks the incoming mon on switch-in
         var eMoveOnSwitch = pickBestMove(getEnemyMovesVs(plan, eMon.idx, pCur, scout));
         applyHit(pMon, eMoveOnSwitch, rng);
@@ -1054,11 +1085,7 @@
   function runTacticalAnalysis(plan, scout) {
     if (!plan || !plan.players || !plan.enemies || plan.players.length === 0 || plan.enemies.length === 0) return null;
 
-    var key = [
-      scout ? 1 : 0, simNonce, plan.trickRoom ? 1 : 0,
-      plan.players.map(function (p) { return p.id + ":" + p.hp + ":" + (p.isActive ? 1 : 0); }).join(","),
-      plan.enemies.map(function (e) { return e.id + ":" + e.hp + ":" + (e.seen ? 1 : 0) + ":" + e.bossShields + ":" + (e.isActive ? 1 : 0); }).join(",")
-    ].join("|");
+    var key = (scout ? "1" : "0") + "|" + simNonce + "|" + (plan.sig || "");
     if (key === cachedSimKey && cachedSimResult) return cachedSimResult;
 
     var activePIdx = 0;
@@ -1093,6 +1120,7 @@
         move: mv
       });
     }
+    var isScoutDoubleSwitch = Boolean(scout && plan.trainerSwitch && plan.trainerSwitch.switchLikely && plan.trainerSwitch.topBench);
     for (var b = 0; b < plan.players.length; b++) {
       if (b === activePIdx) continue;
       var benchMon = plan.players[b];
@@ -1101,14 +1129,21 @@
       var nullifies = Boolean(threatVsActive && inThreat && threatVsActive.type && getEnemyMovesVs(plan, activeEIdx, b, scout).some(function (em) {
         return em.name === threatVsActive.name && em.eff === 0;
       }));
-      var detail = nullifies
-        ? ("0× Nullifies " + threatVsActive.name + "!")
-        : ("Takes " + (inThreat ? inThreat.maxPct : 0) + "% · Reply: " + (reply ? (reply.name + " " + reply.koText) : "—"));
+      var detail;
+      if (isScoutDoubleSwitch) {
+        var dsTarget = plan.trainerSwitch.topBench;
+        var replyVsDs = pickBestMove(getPlayerMovesVs(plan, b, dsTarget.enemyIdx, scout));
+        detail = "Double-switch into " + dsTarget.name + " (0 dmg on swap · " + (replyVsDs ? (replyVsDs.name + " " + replyVsDs.koText) : "—") + ")";
+      } else if (nullifies) {
+        detail = "0× Nullifies " + threatVsActive.name + "!";
+      } else {
+        detail = "Takes " + (inThreat ? inThreat.maxPct : 0) + "% · Reply: " + (reply ? (reply.name + " " + reply.koText) : "—");
+      }
       candidates.push({
         type: "switch",
         label: "🔄 Swap → " + benchMon.name,
         detail: detail,
-        isPivot: nullifies || (inThreat && inThreat.maxPct <= 15),
+        isPivot: isScoutDoubleSwitch || nullifies || (inThreat && inThreat.maxPct <= 15),
         targetPIdx: b
       });
     }
@@ -1236,11 +1271,16 @@
       var swHtml = "";
       if (plan.trainerSwitch) {
         var ts = plan.trainerSwitch;
-        if (ts.switchLikely && ts.topBench) {
+        if (ts.trapped) {
+          swHtml = '<span class="tag faster">✓ AI trapped (cannot switch)</span>';
+        } else if (ts.switchLikely && ts.topBench) {
           var nextName = (fullScout || ts.topBench.seen) ? ts.topBench.name : "a bench counter";
           swHtml = '<span class="tag slower">⚠ AI likely switches → ' + esc(nextName) + '</span>';
         } else {
           swHtml = '<span class="tag faster">✓ AI likely stays in</span>';
+        }
+        if (ts.enemySwitchCounter > 0) {
+          swHtml += '<span class="tag">AI switched ' + ts.enemySwitchCounter + '× (damper ' + ts.damperPct + '%)</span>';
         }
       }
 

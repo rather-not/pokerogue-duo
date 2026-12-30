@@ -1028,7 +1028,7 @@
   var cachedPlanKey = "";
   var cachedPlan = null;
 
-  function buildBattlePlan(scene, currentBattle, party, activeIds, enemyParty, activeEnemyIds, isTrainer, trickRoom) {
+  function buildBattlePlan(scene, currentBattle, party, activeIds, enemyParty, activeEnemyIds, isTrainer, trickRoom, wType, tType, arenaTags) {
     var alivePlayers = [];
     for (var pi = 0; pi < party.length; pi++) {
       if (party[pi] && !(party[pi].isFainted && party[pi].isFainted()) && party[pi].hp > 0) {
@@ -1043,22 +1043,42 @@
     }
     if (alivePlayers.length === 0 || aliveEnemies.length === 0) return null;
 
+    var playerStealthRock = false;
+    var playerSpikes = 0;
+    for (var hi = 0; hi < (arenaTags || []).length; hi++) {
+      var ht = arenaTags[hi];
+      if (ht.side === "YOU") {
+        var hn = ht.name.toLowerCase();
+        if (hn.indexOf("stealth rock") >= 0) playerStealthRock = true;
+        else if (hn.indexOf("spikes") >= 0 && hn.indexOf("toxic") < 0) playerSpikes++;
+      }
+    }
+
     var seenSet = currentBattle.seenEnemyPartyMemberIds;
     var keyParts = [
       currentBattle.waveIndex || 0,
       currentBattle.turn || 0,
       trickRoom ? 1 : 0,
+      wType || 0,
+      tType || 0,
+      playerStealthRock ? 1 : 0,
+      playerSpikes,
       currentBattle.enemySwitchCounter || 0
     ];
     for (var kp = 0; kp < alivePlayers.length; kp++) {
       var pl = alivePlayers[kp];
-      keyParts.push(pl.id + ":" + pl.hp + ":" + (activeIds[pl.id] ? 1 : 0) + ":" + (pl.status ? pl.status.effect : 0) + ":" + JSON.stringify(getStatStages(pl)));
+      var plSpd = (activeIds[pl.id] && pl.getEffectiveStat) ? pl.getEffectiveStat(5) : (pl.getStat ? pl.getStat(5) : 0);
+      var plItems = pl.getHeldItems ? pl.getHeldItems().length : 0;
+      keyParts.push(pl.id + ":" + pl.hp + ":" + (activeIds[pl.id] ? 1 : 0) + ":" + plSpd + ":" + plItems + ":" + (pl.status ? pl.status.effect : 0) + ":" + JSON.stringify(getStatStages(pl)));
     }
     for (var ke = 0; ke < aliveEnemies.length; ke++) {
       var en = aliveEnemies[ke];
       var enSeen = Boolean(activeEnemyIds[en.id] || (seenSet && seenSet.has && seenSet.has(en.id)));
       var histLen = (en.summonData && en.summonData.moveHistory) ? en.summonData.moveHistory.length : 0;
-      keyParts.push(en.id + ":" + en.hp + ":" + (activeEnemyIds[en.id] ? 1 : 0) + ":" + (enSeen ? 1 : 0) + ":" + (en.waveData && en.waveData.abilityRevealed ? 1 : 0) + ":" + histLen + ":" + (en.bossSegmentIndex || 0) + ":" + JSON.stringify(getStatStages(en)));
+      var enSpd = (activeEnemyIds[en.id] && en.getEffectiveStat) ? en.getEffectiveStat(5) : (en.getStat ? en.getStat(5) : 0);
+      var enItems = en.getHeldItems ? en.getHeldItems().length : 0;
+      var enTrapped = Boolean(en.isTrapped && en.isTrapped());
+      keyParts.push(en.id + ":" + en.hp + ":" + (activeEnemyIds[en.id] ? 1 : 0) + ":" + (enSeen ? 1 : 0) + ":" + (en.waveData && en.waveData.abilityRevealed ? 1 : 0) + ":" + histLen + ":" + enSpd + ":" + enItems + ":" + (enTrapped ? 1 : 0) + ":" + (en.bossSegmentIndex || 0) + ":" + (en.status ? en.status.effect : 0) + ":" + JSON.stringify(getStatStages(en)));
     }
     var planKey = keyParts.join("|");
     if (planKey === cachedPlanKey && cachedPlan) {
@@ -1090,6 +1110,10 @@
         });
       } catch (_) {}
       var spd = (activeIds[p.id] && p.getEffectiveStat) ? p.getEffectiveStat(5) : (p.getStat ? p.getStat(5) : 50);
+      var rockEff = 1;
+      try { rockEff = p.getAttackTypeEffectiveness(5, { simulated: true }); } catch (_) {}
+      var pTypes = p.getTypes({ returnOriginalTypesIfStellar: true }).map(typeName);
+      var isGrounded = pTypes.indexOf("FLYING") < 0 && !(p.getAbility && p.getAbility().name === "Levitate");
       return {
         idx: idx,
         id: p.id,
@@ -1099,8 +1123,10 @@
         maxHp: p.getMaxHp(),
         hpPct: Math.round(p.getHpRatio(true) * 100),
         isActive: Boolean(activeIds[p.id]),
-        types: p.getTypes({ returnOriginalTypesIfStellar: true }).map(typeName),
+        types: pTypes,
         spd: spd,
+        rockEff: rockEff,
+        isGrounded: isGrounded,
         status: statusShort(p.status && p.status.effect),
         hasSitrus: hasHeldItemNamed(items, "sitrus berry"),
         hasReviver: hasHeldItemNamed(items, "reviver seed"),
@@ -1282,11 +1308,17 @@
       var w = 1 - (swCounter > 0 ? Math.pow(0.1, 1 / swCounter) : 0);
       var threshold = curScore * (isBossTr ? 2 : 3);
       var topBench = benchScores[0] || null;
-      var switchLikely = Boolean(topBench && (topBench.score * w) >= threshold && threshold > 0);
+      var actEnemyObj = aliveEnemies[actEIdx];
+      var trapped = Boolean(actEnemyObj && actEnemyObj.isTrapped && actEnemyObj.isTrapped());
+      var queued = Boolean(actEnemyObj && actEnemyObj.getMoveQueue && actEnemyObj.getMoveQueue().length > 0);
+      var switchLikely = Boolean(!trapped && !queued && topBench && (topBench.score * w) >= threshold && threshold > 0);
       trainerSwitch = {
         curScore: curScore,
         switchLikely: switchLikely,
         isBossTrainer: isBossTr,
+        enemySwitchCounter: swCounter,
+        damperPct: Math.round(w * 100),
+        trapped: trapped,
         topBench: topBench,
         benchScores: benchScores
       };
@@ -1294,9 +1326,11 @@
 
     cachedPlanKey = planKey;
     cachedPlan = {
+      sig: planKey,
       trickRoom: trickRoom,
       isTrainer: isTrainer,
       isDouble: Boolean(currentBattle.double),
+      playerHazards: { stealthRock: playerStealthRock, spikes: playerSpikes },
       players: pNodes,
       enemies: eNodes,
       pToE: pToE,
@@ -1641,7 +1675,7 @@
       if (arenaTags[tri].name.toLowerCase().indexOf("trick room") >= 0) trickRoom = true;
     }
 
-    var plan = buildBattlePlan(scene, currentBattle, party, activeIds, enemyParty, activeEnemyIds, isTrainer, trickRoom);
+    var plan = buildBattlePlan(scene, currentBattle, party, activeIds, enemyParty, activeEnemyIds, isTrainer, trickRoom, wType, tType, arenaTags);
     var bossPrep = isClassic ? buildClassicBossPrep(party, wave) : null;
 
     return {
