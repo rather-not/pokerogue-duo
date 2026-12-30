@@ -122,7 +122,7 @@
   document.addEventListener("focusin", syncTextInputState, true);
   document.addEventListener("focusout", syncTextInputState, true);
 
-  // ── 3. Boot-time capture for allBiomes (Map) and SpeciesDataMap ──
+  // ── 3. Boot-time capture for allBiomes (Map), SpeciesDataMap, and allAbilities ──
   var origMapSet = Map.prototype.set;
   Map.prototype.set = function (k, v) {
     var res = origMapSet.call(this, k, v);
@@ -143,6 +143,17 @@
       window.__pkrSpecies = res;
       Object.assign = origAssign;
       console.log("[DuoHook] Captured SpeciesDataMap (" + Object.keys(res).length + " species)");
+    }
+    return res;
+  };
+
+  var origArrayPush = Array.prototype.push;
+  Array.prototype.push = function () {
+    var res = origArrayPush.apply(this, arguments);
+    if (!window.__pkrAbilities && arguments.length > 250 && arguments[0] && arguments[0].id === 0 && arguments[0].i18nKey === "none") {
+      window.__pkrAbilities = this;
+      Array.prototype.push = origArrayPush;
+      console.log("[DuoHook] Captured allAbilities (" + this.length + ")");
     }
     return res;
   };
@@ -303,14 +314,51 @@
 
   function getStatStages(p) {
     var out = {};
-    var bs = p.summonData && p.summonData.battleStats;
-    if (!bs) return out;
+    var sd = p && p.summonData;
+    var stages = sd && sd.statStages;
+    var legacy = sd && sd.battleStats;
     var pairs = [["Atk", 1], ["Def", 2], ["SpA", 3], ["SpD", 4], ["Spd", 5], ["Acc", 6], ["Eva", 7]];
     for (var i = 0; i < pairs.length; i++) {
-      var v = bs[pairs[i][1]] || 0;
+      var stat = pairs[i][1];
+      var v = 0;
+      if (typeof p.getStatStage === "function") {
+        try { v = p.getStatStage(stat) || 0; } catch (_) { v = 0; }
+      } else if (stages) {
+        v = stages[stat - 1] || 0;
+      } else if (legacy) {
+        v = legacy[stat] || 0;
+      }
       if (v !== 0) out[pairs[i][0]] = v;
     }
     return out;
+  }
+
+  function getPossibleAbilityNames(pokemon) {
+    var abList = window.__pkrAbilities;
+    if (!abList || !pokemon) return [];
+    var form = null;
+    try {
+      if (pokemon.isFusion && pokemon.isFusion() && typeof pokemon.getFusionSpeciesForm === "function") {
+        form = pokemon.getFusionSpeciesForm();
+      } else if (typeof pokemon.getSpeciesForm === "function") {
+        form = pokemon.getSpeciesForm();
+      }
+    } catch (_) {}
+    if (!form) form = pokemon.species;
+    if (!form) return [];
+    var ids = [form.ability1, form.ability2, form.abilityHidden];
+    var seen = Object.create(null);
+    var names = [];
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      if (!id || seen[id]) continue;
+      seen[id] = true;
+      var ab = abList[id];
+      if (ab && ab.name) {
+        names.push(i === 2 ? (ab.name + " (HA)") : ab.name);
+      }
+    }
+    return names;
   }
 
   function computeTypeChart(pokemon, includeAbility) {
@@ -722,7 +770,7 @@
         var effectiveness = 1;
         try {
           if (m.category !== 2) {
-            effectiveness = enemy.getMoveEffectiveness(player, m, true, undefined, !revealed);
+            effectiveness = enemy.getMoveEffectiveness(player, m, !revealed, true);
           }
         } catch (_) {
           try { effectiveness = enemy.getAttackTypeEffectiveness(effType, { source: player, simulated: true, move: m }); } catch (_) {}
@@ -762,7 +810,7 @@
       status: statusShort(enemy.status && enemy.status.effect),
       ability: revealed ? (enemy.getAbility().name || "Unknown") : "Unrevealed",
       abilityRevealed: revealed,
-      possibleAbilities: [],
+      possibleAbilities: revealed ? [] : getPossibleAbilityNames(enemy),
       nature: NATURES[enemy.getNature ? enemy.getNature() : 0] || "Hardy",
       baseCatchRate: (enemy.species && enemy.species.catchRate) ? enemy.species.catchRate : 45,
       catchRates: computeCatchRates(scene, enemy, isTrainer, activeEnemyCount),
@@ -956,7 +1004,11 @@
         isDouble: Boolean(currentBattle.double),
         isTrainer: isTrainer,
         isMystery: currentBattle.battleType === 3,
-        trainerName: (currentBattle.trainer && currentBattle.trainer.getNameToRender) ? currentBattle.trainer.getNameToRender() : "",
+        trainerName: currentBattle.trainer
+          ? (currentBattle.trainer.getName
+              ? (currentBattle.trainer.getName(undefined, true) || currentBattle.trainer.getName() || "")
+              : (currentBattle.trainer.getNameToRender ? currentBattle.trainer.getNameToRender() : ""))
+          : "",
         enemies: activeEnemies.map(function (e) { return serializeEnemy(scene, e, activePlayers, isTrainer, activeEnemies.length); })
       },
       shop: shop,
