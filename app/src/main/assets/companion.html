@@ -1268,14 +1268,34 @@
 
       var pHits = estimateHitsToKo(activeE.hp, activeE.maxHp, bestOut, activeE.bossSegments, activeE.bossShields, activeE.hasSitrus, activeE.hasReviver);
       var eHits = estimateHitsToKo(p.hp, p.maxHp, worstIn, 0, 0, p.hasSitrus, p.hasReviver);
-      // Use maxDmg for conservative player-survival count on enemy hits
       if (worstIn && worstIn.maxDmg > 0) {
         var consHits = estimateHitsToKo(p.hp, p.maxHp, { avgDmg: worstIn.maxDmg, maxDmg: worstIn.maxDmg, minDmg: worstIn.maxDmg, offDrop: worstIn.offDrop }, 0, 0, p.hasSitrus, p.hasReviver);
         eHits = Math.min(eHits, consHits);
       }
+
+      // For a bench switch-in, simulate Hit #1 = locked entryHit (Turn 1), then Hit #2+ = worstIn (Turn 2+)!
+      var hpAfterEntry = p.hp;
+      var sitrusAfterEntry = Boolean(p.hasSitrus);
+      var reviverAfterEntry = Boolean(p.hasReviver);
+      var survivesEntry = true;
+      if (!isAct && entryHit && entryHit.maxDmg > 0) {
+        hpAfterEntry = Math.max(0, hpAfterEntry - entryHit.maxDmg);
+        if (hpAfterEntry > 0 && sitrusAfterEntry && hpAfterEntry <= p.maxHp * 0.5) {
+          sitrusAfterEntry = false;
+          hpAfterEntry = Math.min(p.maxHp, hpAfterEntry + Math.floor(p.maxHp * 0.25));
+        }
+        if (hpAfterEntry <= 0) {
+          if (reviverAfterEntry) { reviverAfterEntry = false; hpAfterEntry = Math.max(1, Math.floor(p.maxHp * 0.5)); }
+          else survivesEntry = false;
+        }
+      }
+      var t2HitsToDie = survivesEntry
+        ? estimateHitsToKo(hpAfterEntry, p.maxHp, worstIn ? { avgDmg: worstIn.maxDmg, maxDmg: worstIn.maxDmg, minDmg: worstIn.maxDmg, offDrop: worstIn.offDrop } : null, 0, 0, sitrusAfterEntry, reviverAfterEntry)
+        : 0;
+
       var guaranteedOhko = Boolean(bestOut && bestOut.minDmg >= activeE.hp && !activeE.bossShields && !activeE.hasReviver);
       var winsFromFresh = Boolean(bestOut && (faster ? (pHits <= eHits) : (pHits < eHits)));
-      var winsAfterSwitchHit = Boolean(bestOut && entryInPct < 100 && (faster ? (pHits < eHits) : (pHits + 1 < eHits)));
+      var winsAfterSwitchHit = Boolean(bestOut && survivesEntry && (faster ? (pHits <= t2HitsToDie) : (pHits < t2HitsToDie)));
 
       var verdict, vCls, rank;
       if (isAct) {
@@ -1290,9 +1310,9 @@
         else if (eHits >= 2) { verdict = "🛡 SAFE PIVOT"; vCls = "v-pivot"; rank = 5; }
         else { verdict = "⚠ 0× BAIT"; vCls = "v-check"; rank = 2; }
       } else {
-        // Normal bench switch-in: eats entryHit on Turn 1!
-        if (entryInPct >= 100) { verdict = "✕ FAINTS SWAP"; vCls = "v-lose"; rank = 0; }
-        else if (inPct === 0 && outPct > 0) { verdict = "🛡 IMMUNE"; vCls = "v-pivot"; rank = 6; }
+        // Normal bench switch-in: eats locked entryHit on Turn 1, then worstIn on Turn 2+!
+        if (!survivesEntry) { verdict = "✕ FAINTS SWAP"; vCls = "v-lose"; rank = 0; }
+        else if (entryInPct === 0 && inPct === 0 && outPct > 0) { verdict = "🛡 IMMUNE"; vCls = "v-pivot"; rank = 6; }
         else if (winsAfterSwitchHit) { verdict = "✓ COUNTER"; vCls = "v-win"; rank = 5; }
         else if (entryInPct < 60 && outPct >= 35) { verdict = "~ CHECK"; vCls = "v-check"; rank = 3; }
         else { verdict = "✕ RISKY"; vCls = "v-lose"; rank = 1; }
@@ -1300,6 +1320,7 @@
 
       return {
         p: p, idx: idx, isActive: isAct,
+        entryHit: entryHit, entryInPct: entryInPct,
         worstIn: worstIn, bestOut: bestOut, faster: faster,
         inPct: inPct, outPct: outPct, nullifies: nullifiesActiveThreat && winsFromFresh,
         verdict: verdict, vCls: vCls, rank: rank
@@ -1431,10 +1452,21 @@
         + '<div class="bench-table">'
         + sim.benchEval.map(function (row) {
             var rCls = "bench-row" + (row.isActive ? " active-row" : (row.nullifies ? " pivot-row" : ""));
-            var inTxt = row.worstIn
-              ? (row.worstIn.eff === 0 ? '<span style="color:#6ef2ff;font-weight:800">0× Immune</span>'
-                  : ('In: <strong>' + row.inPct + '%</strong> <span style="color:var(--muted)">(' + esc(row.worstIn.name) + ')</span>'))
-              : 'In: —';
+            var inTxt;
+            if (row.isActive || !row.entryHit || !row.worstIn || row.entryHit.name === row.worstIn.name) {
+              inTxt = row.worstIn
+                ? (row.worstIn.eff === 0 ? '<span style="color:#6ef2ff;font-weight:800">0× Immune</span>'
+                    : ('In: <strong>' + row.inPct + '%</strong> <span style="color:var(--muted)">(' + esc(row.worstIn.name) + ')</span>'))
+                : 'In: —';
+            } else {
+              var t1Str = row.entryHit.eff === 0
+                ? '<span style="color:#6ef2ff;font-weight:800">T1: 0×</span> <span style="color:var(--muted)">(' + esc(row.entryHit.name) + ')</span>'
+                : ('T1: <strong>' + row.entryInPct + '%</strong> <span style="color:var(--muted)">(' + esc(row.entryHit.name) + ')</span>');
+              var t2Str = row.worstIn.eff === 0
+                ? '<span style="color:#6ef2ff">T2: 0×</span>'
+                : ('T2: <strong>' + row.inPct + '%</strong> <span style="color:var(--muted)">(' + esc(row.worstIn.name) + ')</span>');
+              inTxt = t1Str + '<div style="font-size:9.5px">' + t2Str + '</div>';
+            }
             var outTxt = row.bestOut
               ? ('Out: <strong>' + esc(row.bestOut.koText) + '</strong> <span style="color:var(--muted)">(' + esc(row.bestOut.name) + ')</span>')
               : 'Out: —';

@@ -436,7 +436,7 @@
 
   function computeDamagePreview(attacker, defender, move, revealed) {
     try {
-      if (!move || move.category === 2 || move.power < 0) return null;
+      if (!move || move.category === 2) return null;
       var ally = defender.getAlly ? defender.getAlly() : null;
       var res = defender.getAttackDamage({
         source: attacker,
@@ -898,7 +898,7 @@
   }
 
   function safeSimulateMoveDamage(attacker, defender, move, ignoreDefAb, ignoreSrcAb) {
-    if (!move || move.category === 2 || move.power < 0) return null;
+    if (!move || move.category === 2) return null;
     var effType = move.type;
     try { effType = attacker.getMoveType(move); } catch (_) {}
 
