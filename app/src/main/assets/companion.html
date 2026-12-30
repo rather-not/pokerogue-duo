@@ -700,7 +700,7 @@
         var ef = effLabel(mv.effectiveness);
         var dmgCls = "";
         if (mv.damageText === "OHKO" || mv.damageText === "2HKO") dmgCls = "ko";
-        else if (mv.damageText === "Breaks Shield") dmgCls = "shield";
+        else if (mv.damageText === "Breaks Shield" || mv.damageText === "OHKO?") dmgCls = "shield";
         else if (mv.effectiveness === 0) dmgCls = "immune";
 
         var rightBadge = mv.category === "STA"
@@ -853,12 +853,18 @@
     return (scout ? cell.scout : cell.fair) || [];
   }
 
+  function stageMult(stage) {
+    if (!stage) return 1;
+    return stage > 0 ? ((2 + stage) / 2) : (2 / (2 - stage));
+  }
+
   function getEnemyMovesVs(plan, eIdx, pIdx, scout) {
     var cell = plan.eToP && plan.eToP[eIdx] && plan.eToP[eIdx][pIdx];
     if (!cell) return [];
+    var estList = cell.estStabs || (cell.estStab ? [cell.estStab] : []);
     if (scout) {
       if (cell.scout && cell.scout.length > 0) return cell.scout;
-      return cell.estStab ? [cell.estStab] : [];
+      return estList;
     }
     var seen = [];
     if (cell.scout) {
@@ -867,28 +873,79 @@
       }
     }
     if (seen.length > 0) return seen;
-    return cell.estStab ? [cell.estStab] : [];
+    return estList;
   }
 
-  function pickBestMove(moves) {
+  function findMoveByName(moves, name) {
+    if (!moves || !name) return null;
+    for (var i = 0; i < moves.length; i++) {
+      if (moves[i].name === name) return moves[i];
+    }
+    return null;
+  }
+
+  function pickBestMove(moves, opts) {
+    var movesSecond = Boolean(opts && opts.movesSecond);
+    var offStage = (opts && typeof opts.offStage === "number") ? opts.offStage : 0;
     var best = null;
     var bestExp = -1;
     for (var i = 0; i < moves.length; i++) {
       var m = moves[i];
       var acc = Math.min(100, Math.max(10, m.accuracy || 100)) / 100;
-      var exp = ((m.minDmg + m.maxDmg) * 0.5) * acc;
+      var base = typeof m.avgDmg === "number" ? m.avgDmg : ((m.minDmg + m.maxDmg) * 0.5);
+      var exp = base * acc * stageMult(offStage);
+      if (m.failsIfHit && movesSecond) exp *= 0.05;
       if (exp > bestExp) { bestExp = exp; best = m; }
     }
     return best;
   }
 
-  function applyHit(defender, move, rng) {
+  function estimateHitsToKo(defenderHp, defenderMaxHp, move, bossSegments, bossShields, hasSitrus, hasReviver) {
+    if (!move || move.maxDmg <= 0) return 99;
+    var hp = defenderHp;
+    var shields = bossShields || 0;
+    var sitrus = Boolean(hasSitrus);
+    var reviver = Boolean(hasReviver);
+    var stage = 0;
+    var baseDmg = typeof move.avgDmg === "number" ? move.avgDmg : Math.round((move.minDmg + move.maxDmg) * 0.5);
+    if (baseDmg <= 0) return 99;
+    for (var hit = 1; hit <= 15; hit++) {
+      var d = Math.max(1, Math.floor(baseDmg * stageMult(stage)));
+      if (bossSegments > 1 && shields > 0) {
+        var thresh = Math.floor(shields * (defenderMaxHp / bossSegments));
+        if (hp - d <= thresh) { hp = Math.max(1, thresh); shields--; }
+        else hp = Math.max(0, hp - d);
+      } else {
+        hp = Math.max(0, hp - d);
+      }
+      if (move.offDrop > 0) stage = Math.max(-6, stage - move.offDrop);
+      if (hp > 0 && sitrus && hp <= defenderMaxHp * 0.5) {
+        sitrus = false;
+        hp = Math.min(defenderMaxHp, hp + Math.floor(defenderMaxHp * 0.25));
+      }
+      if (hp <= 0) {
+        if (reviver) { reviver = false; hp = Math.max(1, Math.floor(defenderMaxHp * 0.5)); }
+        else return hit;
+      }
+    }
+    return 16;
+  }
+
+  function applyHit(attacker, defender, move, rng, tookDmgThisTurn) {
     if (!move || move.maxDmg <= 0) return 0;
+    if (move.failsIfHit && tookDmgThisTurn) return 0;
     var acc = move.accuracy > 0 ? move.accuracy : 100;
     if (acc < 100 && rng() * 100 >= acc) return 0;
-    var roll = 0.85 + rng() * 0.15;
+    var minD = typeof move.minDmg === "number" ? move.minDmg : Math.floor(move.maxDmg * 0.85);
+    var maxD = move.maxDmg;
+    var raw = minD + rng() * Math.max(0, maxD - minD);
     var crit = rng() < (1 / 24) ? 1.5 : 1;
-    var dmg = Math.max(1, Math.floor(move.maxDmg * roll * crit));
+    var mult = (attacker && attacker.offStage) ? stageMult(attacker.offStage) : 1;
+    var dmg = Math.max(1, Math.floor(raw * mult * crit));
+
+    if (attacker && move.offDrop > 0) {
+      attacker.offStage = Math.max(-6, (attacker.offStage || 0) - move.offDrop);
+    }
 
     // Boss shield threshold clamping
     if (defender.isBoss && defender.bossSegments > 1 && defender.shields > 0) {
@@ -915,12 +972,12 @@
 
   function pairScoreForSim(plan, pIdx, eIdx, scout) {
     var p = plan.players[pIdx], e = plan.enemies[eIdx];
-    var pm = pickBestMove(getPlayerMovesVs(plan, pIdx, eIdx, scout));
-    var em = pickBestMove(getEnemyMovesVs(plan, eIdx, pIdx, scout));
-    var pPct = pm ? (pm.maxDmg / Math.max(1, e.maxHp)) : 0;
-    var ePct = em ? (em.maxDmg / Math.max(1, p.maxHp)) : 0;
     var faster = plan.trickRoom ? (p.spd < e.spd) : (p.spd >= e.spd);
-    return (pPct * 1.4) - (ePct * 1.1) + (faster ? 0.15 : -0.1);
+    var pm = pickBestMove(getPlayerMovesVs(plan, pIdx, eIdx, scout), { movesSecond: !faster });
+    var em = pickBestMove(getEnemyMovesVs(plan, eIdx, pIdx, scout), { movesSecond: faster });
+    var pPct = pm ? (pm.maxDmg / Math.max(1, e.hp)) : 0;
+    var ePct = em ? (em.maxDmg / Math.max(1, p.hp)) : 0;
+    return (Math.min(1.5, pPct) * 1.4) - (Math.min(1.5, ePct) * 1.1) + (faster ? 0.15 : -0.1);
   }
 
   function applySwitchHazards(pMon, hazards) {
@@ -949,14 +1006,14 @@
   function simulateBattleRollout(plan, visibleEnemyIndices, activePIdx, activeEIdx, turn1Action, scout, rng) {
     var pState = plan.players.map(function (p) {
       return {
-        idx: p.idx, hp: p.hp, maxHp: p.maxHp, spd: p.spd,
+        idx: p.idx, hp: p.hp, maxHp: p.maxHp, spd: p.spd, offStage: 0,
         rockEff: p.rockEff != null ? p.rockEff : 1, isGrounded: p.isGrounded !== false,
         isBoss: false, bossSegments: 0, shields: 0, hasSitrus: p.hasSitrus, hasReviver: p.hasReviver
       };
     });
     var eState = visibleEnemyIndices.map(function (ei) {
       var e = plan.enemies[ei];
-      return { idx: ei, hp: e.hp, maxHp: e.maxHp, spd: e.spd, isBoss: e.isBoss, bossSegments: e.bossSegments, shields: e.bossShields, hasSitrus: e.hasSitrus, hasReviver: e.hasReviver };
+      return { idx: ei, hp: e.hp, maxHp: e.maxHp, spd: e.spd, offStage: 0, isBoss: e.isBoss, bossSegments: e.bossSegments, shields: e.bossShields, hasSitrus: e.hasSitrus, hasReviver: e.hasReviver };
     });
 
     var pCur = activePIdx;
@@ -992,6 +1049,7 @@
         pCur = nextAlivePlayer(eMon.idx);
         if (pCur < 0) break;
         pMon = pState[pCur];
+        pMon.offStage = 0;
         applySwitchHazards(pMon, plan.playerHazards);
         if (pMon.hp <= 0) continue;
       }
@@ -999,35 +1057,41 @@
         eCurPos = nextAliveEnemy(pCur);
         if (eCurPos < 0) break;
         eMon = eState[eCurPos];
+        eMon.offStage = 0;
       }
 
+      var pFasterBase = plan.trickRoom ? (pMon.spd < eMon.spd) : (pMon.spd > eMon.spd);
       var eMoves = getEnemyMovesVs(plan, eMon.idx, pCur, scout);
-      var eMove = pickBestMove(eMoves);
-      if (eMoves.length > 1 && rng() < 0.18) {
+      var eMove = pickBestMove(eMoves, { movesSecond: pFasterBase, offStage: eMon.offStage });
+      if (eMoves.length > 1 && rng() < 0.15) {
         eMove = eMoves[Math.floor(rng() * eMoves.length)];
       }
 
       if (turn === 0 && turn1Action && turn1Action.type === "switch") {
+        // Lock the enemy's Turn-1 move against the OUTGOING active mon (no AI mind-reading!)
+        var lockedMoveName = eMove ? eMove.name : null;
         pCur = turn1Action.targetPIdx;
         pMon = pState[pCur];
+        pMon.offStage = 0;
         applySwitchHazards(pMon, plan.playerHazards);
         // Double-switch: if AI is predicted to switch on Turn 1 in Full-Scout, both switch cleanly
         if (scout && plan.trainerSwitch && plan.trainerSwitch.switchLikely && plan.trainerSwitch.topBench) {
           var dsIdx = plan.trainerSwitch.topBench.enemyIdx;
           for (var dk = 0; dk < eState.length; dk++) {
-            if (eState[dk].idx === dsIdx && eState[dk].hp > 0) { eCurPos = dk; break; }
+            if (eState[dk].idx === dsIdx && eState[dk].hp > 0) { eCurPos = dk; eState[dk].offStage = 0; break; }
           }
           continue;
         }
         if (pMon.hp <= 0) continue;
-        // Otherwise enemy attacks the incoming mon on switch-in
-        var eMoveOnSwitch = pickBestMove(getEnemyMovesVs(plan, eMon.idx, pCur, scout));
-        applyHit(pMon, eMoveOnSwitch, rng);
+        // Apply the locked enemy move against the incoming mon
+        var incomingMoves = getEnemyMovesVs(plan, eMon.idx, pCur, scout);
+        var lockedVsIn = findMoveByName(incomingMoves, lockedMoveName) || pickBestMove(incomingMoves, { offStage: eMon.offStage });
+        applyHit(eMon, pMon, lockedVsIn, rng, false);
         continue;
       }
 
       // On Turn 1 in Full-Scout mode, if PokéRogue's trainer AI is predicted to switch,
-      // model the enemy switching to topBench BEFORE our attack lands (true switch-in prediction!)
+      // model the enemy switching to topBench BEFORE our attack lands
       if (turn === 0 && scout && plan.trainerSwitch && plan.trainerSwitch.switchLikely && plan.trainerSwitch.topBench) {
         var swTargetIdx = plan.trainerSwitch.topBench.enemyIdx;
         var swPos = -1;
@@ -1037,22 +1101,18 @@
         if (swPos >= 0 && swPos !== eCurPos) {
           eCurPos = swPos;
           eMon = eState[eCurPos];
-          // Our Turn-1 move hits the incoming switch-in mon!
-          var pMoveVsIn = null;
-          if (turn1Action && turn1Action.type === "move" && turn1Action.move) {
-            var movesVsIn = getPlayerMovesVs(plan, pCur, eMon.idx, scout);
-            for (var mi = 0; mi < movesVsIn.length; mi++) {
-              if (movesVsIn[mi].name === turn1Action.move.name) { pMoveVsIn = movesVsIn[mi]; break; }
-            }
-          }
-          applyHit(eMon, pMoveVsIn, rng);
+          eMon.offStage = 0;
+          var pMoveVsIn = (turn1Action && turn1Action.type === "move" && turn1Action.move)
+            ? findMoveByName(getPlayerMovesVs(plan, pCur, eMon.idx, scout), turn1Action.move.name)
+            : null;
+          applyHit(pMon, eMon, pMoveVsIn, rng, false);
           continue;
         }
       }
 
       var pMove = (turn === 0 && turn1Action && turn1Action.type === "move")
         ? turn1Action.move
-        : pickBestMove(getPlayerMovesVs(plan, pCur, eMon.idx, scout));
+        : pickBestMove(getPlayerMovesVs(plan, pCur, eMon.idx, scout), { movesSecond: !pFasterBase, offStage: pMon.offStage });
 
       var pPrio = pMove ? (pMove.priority || 0) : 0;
       var ePrio = eMove ? (eMove.priority || 0) : 0;
@@ -1062,24 +1122,26 @@
       else pFirst = rng() < 0.5;
 
       if (pFirst) {
-        applyHit(eMon, pMove, rng);
-        if (eMon.hp > 0) applyHit(pMon, eMove, rng);
+        var pDmg = applyHit(pMon, eMon, pMove, rng, false);
+        if (eMon.hp > 0) applyHit(eMon, pMon, eMove, rng, pDmg > 0);
       } else {
-        applyHit(pMon, eMove, rng);
-        if (pMon.hp > 0) applyHit(eMon, pMove, rng);
+        var eDmg = applyHit(eMon, pMon, eMove, rng, false);
+        if (pMon.hp > 0) applyHit(pMon, eMon, pMove, rng, eDmg > 0);
       }
     }
 
-    var pAlive = 0, eAlive = 0, pHpRatioSum = 0;
+    var pAlive = 0, eAlive = 0, pHpRatioSum = 0, itemsKept = 0;
     for (var pa = 0; pa < pState.length; pa++) {
       if (pState[pa].hp > 0) {
         pAlive++;
         pHpRatioSum += (pState[pa].hp / Math.max(1, pState[pa].maxHp));
+        if (pState[pa].hasSitrus) itemsKept += 1;
+        if (pState[pa].hasReviver) itemsKept += 2;
       }
     }
     for (var ea = 0; ea < eState.length; ea++) if (eState[ea].hp > 0) eAlive++;
-    var hpPct = Math.round((pHpRatioSum / Math.max(1, pState.length)) * 100);
-    return { won: eAlive === 0 && pAlive > 0, survivors: pAlive, hpPct: hpPct };
+    var hpPct = (pHpRatioSum / Math.max(1, pState.length)) * 100;
+    return { won: eAlive === 0 && pAlive > 0, survivors: pAlive, hpPct: hpPct, itemsKept: itemsKept };
   }
 
   function runTacticalAnalysis(plan, scout) {
@@ -1100,12 +1162,13 @@
     if (visEnemies.length === 0) visEnemies.push(activeEIdx);
     var hiddenEnemyCount = plan.enemies.length - visEnemies.length;
 
-    // Seed deterministic PRNG from battle state + simNonce
     var seed = 1337 + simNonce * 7919 + plan.players[activePIdx].hp * 31 + plan.enemies[activeEIdx].hp * 97;
-    var rng = mulberry32(seed);
+    var activeE = plan.enemies[activeEIdx];
+    var activeP = plan.players[activePIdx];
+    var activePFaster = plan.trickRoom ? (activeP.spd < activeE.spd) : (activeP.spd > activeE.spd);
 
-    // Active enemy's top threat against active player (for immunity pivot detection)
-    var threatVsActive = pickBestMove(getEnemyMovesVs(plan, activeEIdx, activePIdx, scout));
+    // Active enemy's top threat against active player (locked Turn-1 move before any switch!)
+    var threatVsActive = pickBestMove(getEnemyMovesVs(plan, activeEIdx, activePIdx, scout), { movesSecond: activePFaster });
 
     // Evaluate all candidate Turn-1 actions
     var candidates = [];
@@ -1113,86 +1176,132 @@
     for (var m = 0; m < activeMoves.length; m++) {
       var mv = activeMoves[m];
       if (mv.maxDmg <= 0) continue;
+      var expT1 = (typeof mv.avgDmg === "number" ? mv.avgDmg : mv.maxDmg) * ((mv.accuracy || 100) / 100);
+      if (mv.failsIfHit && !activePFaster) expT1 *= 0.05;
       candidates.push({
         type: "move",
         label: "⚔️ " + mv.name,
-        detail: mv.koText + (mv.accuracy < 100 ? (" · " + mv.accuracy + "% acc") : ""),
-        move: mv
+        detail: mv.koText + (mv.accuracy < 100 ? (" · " + mv.accuracy + "% acc") : "") + (mv.offDrop ? (" · -" + mv.offDrop + " drop") : "") + (mv.failsIfHit && !activePFaster ? " · ⚠ fails if hit" : ""),
+        move: mv,
+        t1TieBreak: expT1
       });
     }
     var isScoutDoubleSwitch = Boolean(scout && plan.trainerSwitch && plan.trainerSwitch.switchLikely && plan.trainerSwitch.topBench);
     for (var b = 0; b < plan.players.length; b++) {
       if (b === activePIdx) continue;
       var benchMon = plan.players[b];
-      var inThreat = pickBestMove(getEnemyMovesVs(plan, activeEIdx, b, scout));
-      var reply = pickBestMove(getPlayerMovesVs(plan, b, activeEIdx, scout));
-      var nullifies = Boolean(threatVsActive && inThreat && threatVsActive.type && getEnemyMovesVs(plan, activeEIdx, b, scout).some(function (em) {
-        return em.name === threatVsActive.name && em.eff === 0;
-      }));
+      var benchFaster = plan.trickRoom ? (benchMon.spd < activeE.spd) : (benchMon.spd > activeE.spd);
+      var inMovesB = getEnemyMovesVs(plan, activeEIdx, b, scout);
+      var lockedOnBench = threatVsActive ? findMoveByName(inMovesB, threatVsActive.name) : null;
+      var worstOnBench = pickBestMove(inMovesB, { movesSecond: benchFaster });
+      var entryHit = lockedOnBench || worstOnBench;
+      var entryCurPct = entryHit ? Math.round((entryHit.maxDmg / Math.max(1, benchMon.hp)) * 100) : 0;
+      var worstCurPct = worstOnBench ? Math.round((worstOnBench.maxDmg / Math.max(1, benchMon.hp)) * 100) : 0;
+      var reply = pickBestMove(getPlayerMovesVs(plan, b, activeEIdx, scout), { movesSecond: !benchFaster });
+      var nullifies = Boolean(lockedOnBench && lockedOnBench.eff === 0);
       var detail;
       if (isScoutDoubleSwitch) {
         var dsTarget = plan.trainerSwitch.topBench;
         var replyVsDs = pickBestMove(getPlayerMovesVs(plan, b, dsTarget.enemyIdx, scout));
         detail = "Double-switch into " + dsTarget.name + " (0 dmg on swap · " + (replyVsDs ? (replyVsDs.name + " " + replyVsDs.koText) : "—") + ")";
       } else if (nullifies) {
-        detail = "0× Nullifies " + threatVsActive.name + "!";
+        if (!benchFaster && worstCurPct >= 100) {
+          detail = "0× T1 vs " + threatVsActive.name + " · ⚠ OHKO'd T2 (" + worstCurPct + "% " + worstOnBench.name + ")";
+        } else {
+          detail = "0× Nullifies " + threatVsActive.name + "! · Reply: " + (reply ? (reply.name + " " + reply.koText) : "—");
+        }
+      } else if (entryCurPct >= 100) {
+        detail = "⚠ FAINTS on swap (" + entryCurPct + "% cur HP · sac)";
       } else {
-        detail = "Takes " + (inThreat ? inThreat.maxPct : 0) + "% · Reply: " + (reply ? (reply.name + " " + reply.koText) : "—");
+        detail = "Takes " + entryCurPct + "% cur HP" + (entryHit ? (" (" + entryHit.name + ")") : "") + " · Reply: " + (reply ? (reply.name + " " + reply.koText) : "—");
       }
       candidates.push({
         type: "switch",
         label: "🔄 Swap → " + benchMon.name,
         detail: detail,
-        isPivot: isScoutDoubleSwitch || nullifies || (inThreat && inThreat.maxPct <= 15),
-        targetPIdx: b
+        isPivot: isScoutDoubleSwitch || (nullifies && (benchFaster || worstCurPct < 100)) || entryCurPct <= 15,
+        targetPIdx: b,
+        t1TieBreak: -1
       });
     }
 
+    // Common Random Numbers (CRN): every candidate faces the EXACT same per-trial RNG streams!
     var TRIALS = 140;
     for (var c = 0; c < candidates.length; c++) {
-      var wins = 0, survSum = 0, hpSum = 0;
+      var wins = 0, survSum = 0, hpSum = 0, itemSum = 0;
       for (var t = 0; t < TRIALS; t++) {
-        var r = simulateBattleRollout(plan, visEnemies, activePIdx, activeEIdx, candidates[c], scout, rng);
+        var trialRng = mulberry32((seed + Math.imul(t + 1, 2654435761)) >>> 0);
+        var r = simulateBattleRollout(plan, visEnemies, activePIdx, activeEIdx, candidates[c], scout, trialRng);
         if (r.won) wins++;
         survSum += r.survivors;
         hpSum += r.hpPct;
+        itemSum += r.itemsKept;
       }
       candidates[c].winPct = Math.round((wins / TRIALS) * 100);
-      candidates[c].avgSurv = (survSum / TRIALS).toFixed(1);
-      candidates[c].avgHpPct = Math.round(hpSum / TRIALS);
+      candidates[c].avgSurvExact = survSum / TRIALS;
+      candidates[c].avgSurv = candidates[c].avgSurvExact.toFixed(1);
+      candidates[c].avgHpExact = hpSum / TRIALS;
+      candidates[c].avgHpPct = Math.round(candidates[c].avgHpExact);
+      candidates[c].avgItemsKept = itemSum / TRIALS;
+      candidates[c].rankScore = candidates[c].winPct * 10000 + candidates[c].avgSurvExact * 100 + candidates[c].avgHpExact + candidates[c].avgItemsKept * 2.5;
     }
 
     candidates.sort(function (a, b) {
-      if (b.winPct !== a.winPct) return b.winPct - a.winPct;
-      if (Number(b.avgSurv) !== Number(a.avgSurv)) return Number(b.avgSurv) - Number(a.avgSurv);
-      return (b.avgHpPct || 0) - (a.avgHpPct || 0);
+      if (Math.abs(b.rankScore - a.rankScore) > 0.15) return b.rankScore - a.rankScore;
+      return (b.t1TieBreak || 0) - (a.t1TieBreak || 0);
     });
 
-    // Bench evaluation vs active enemy
-    var activeE = plan.enemies[activeEIdx];
+    // Exact turn-count bench & active 1v1 evaluation vs active enemy
     var benchEval = plan.players.map(function (p, idx) {
-      var inMoves = getEnemyMovesVs(plan, activeEIdx, idx, scout);
-      var worstIn = pickBestMove(inMoves);
-      var bestOut = pickBestMove(getPlayerMovesVs(plan, idx, activeEIdx, scout));
+      var isAct = idx === activePIdx;
       var faster = plan.trickRoom ? (p.spd < activeE.spd) : (p.spd > activeE.spd);
+      var inMoves = getEnemyMovesVs(plan, activeEIdx, idx, scout);
+      var worstIn = pickBestMove(inMoves, { movesSecond: faster });
+      var lockedIn = (!isAct && threatVsActive) ? findMoveByName(inMoves, threatVsActive.name) : null;
+      var entryHit = lockedIn || worstIn;
+      var bestOut = pickBestMove(getPlayerMovesVs(plan, idx, activeEIdx, scout), { movesSecond: !faster });
+
       var inPct = worstIn ? Math.round((worstIn.maxDmg / Math.max(1, p.hp)) * 100) : 0;
+      var entryInPct = entryHit ? Math.round((entryHit.maxDmg / Math.max(1, p.hp)) * 100) : 0;
       var outPct = bestOut ? Math.round((bestOut.maxDmg / Math.max(1, activeE.hp)) * 100) : 0;
-      var nullifiesActiveThreat = Boolean(idx !== activePIdx && threatVsActive && inMoves.some(function (em) {
-        return em.name === threatVsActive.name && em.eff === 0;
-      }));
+      var nullifiesActiveThreat = Boolean(!isAct && lockedIn && lockedIn.eff === 0);
+
+      var pHits = estimateHitsToKo(activeE.hp, activeE.maxHp, bestOut, activeE.bossSegments, activeE.bossShields, activeE.hasSitrus, activeE.hasReviver);
+      var eHits = estimateHitsToKo(p.hp, p.maxHp, worstIn, 0, 0, p.hasSitrus, p.hasReviver);
+      // Use maxDmg for conservative player-survival count on enemy hits
+      if (worstIn && worstIn.maxDmg > 0) {
+        var consHits = estimateHitsToKo(p.hp, p.maxHp, { avgDmg: worstIn.maxDmg, maxDmg: worstIn.maxDmg, minDmg: worstIn.maxDmg, offDrop: worstIn.offDrop }, 0, 0, p.hasSitrus, p.hasReviver);
+        eHits = Math.min(eHits, consHits);
+      }
+      var guaranteedOhko = Boolean(bestOut && bestOut.minDmg >= activeE.hp && !activeE.bossShields && !activeE.hasReviver);
+      var winsFromFresh = Boolean(bestOut && (faster ? (pHits <= eHits) : (pHits < eHits)));
+      var winsAfterSwitchHit = Boolean(bestOut && entryInPct < 100 && (faster ? (pHits < eHits) : (pHits + 1 < eHits)));
 
       var verdict, vCls, rank;
-      if (nullifiesActiveThreat && outPct >= 40) { verdict = "🛡 FREE PIVOT"; vCls = "v-pivot"; rank = 6; }
-      else if (outPct >= 100 && faster && !activeE.bossShields) { verdict = "⚡ SWEEPS"; vCls = "v-sweep"; rank = 5; }
-      else if (inPct === 0 && outPct > 0) { verdict = "🛡 IMMUNE"; vCls = "v-pivot"; rank = 5; }
-      else if ((outPct >= 100 && inPct < 100) || (outPct >= 50 && inPct < 45)) { verdict = "✓ WINS 1v1"; vCls = "v-win"; rank = 4; }
-      else if (inPct < 60 && outPct >= 35) { verdict = "~ CHECK"; vCls = "v-check"; rank = 3; }
-      else { verdict = "✕ RISKY"; vCls = "v-lose"; rank = 1; }
+      if (isAct) {
+        if (guaranteedOhko && faster) { verdict = "⚡ SWEEPS"; vCls = "v-sweep"; rank = 6; }
+        else if (inPct === 0 && outPct > 0) { verdict = "🛡 IMMUNE"; vCls = "v-pivot"; rank = 6; }
+        else if (winsFromFresh) { verdict = "✓ WINS 1v1"; vCls = "v-win"; rank = 4; }
+        else if (eHits >= 2 && outPct >= 35) { verdict = "~ CHECK"; vCls = "v-check"; rank = 3; }
+        else { verdict = "✕ RISKY"; vCls = "v-lose"; rank = 1; }
+      } else if (nullifiesActiveThreat) {
+        // Dodges Turn 1 (0x), then faces Turn 2 fresh!
+        if (winsFromFresh) { verdict = "🛡 FREE PIVOT"; vCls = "v-pivot"; rank = 7; }
+        else if (eHits >= 2) { verdict = "🛡 SAFE PIVOT"; vCls = "v-pivot"; rank = 5; }
+        else { verdict = "⚠ 0× BAIT"; vCls = "v-check"; rank = 2; }
+      } else {
+        // Normal bench switch-in: eats entryHit on Turn 1!
+        if (entryInPct >= 100) { verdict = "✕ FAINTS SWAP"; vCls = "v-lose"; rank = 0; }
+        else if (inPct === 0 && outPct > 0) { verdict = "🛡 IMMUNE"; vCls = "v-pivot"; rank = 6; }
+        else if (winsAfterSwitchHit) { verdict = "✓ COUNTER"; vCls = "v-win"; rank = 5; }
+        else if (entryInPct < 60 && outPct >= 35) { verdict = "~ CHECK"; vCls = "v-check"; rank = 3; }
+        else { verdict = "✕ RISKY"; vCls = "v-lose"; rank = 1; }
+      }
 
       return {
-        p: p, idx: idx, isActive: idx === activePIdx,
+        p: p, idx: idx, isActive: isAct,
         worstIn: worstIn, bestOut: bestOut, faster: faster,
-        inPct: inPct, outPct: outPct, nullifies: nullifiesActiveThreat,
+        inPct: inPct, outPct: outPct, nullifies: nullifiesActiveThreat && winsFromFresh,
         verdict: verdict, vCls: vCls, rank: rank
       };
     });

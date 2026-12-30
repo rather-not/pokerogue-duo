@@ -403,6 +403,37 @@
     return { quadWeak: quadWeak, weak: weak, resist: resist, quadResist: quadResist, immune: immune, abilityNotes: abilityNotes };
   }
 
+  var OFF_DROP_MOVES = {
+    "Leaf Storm": 2, "Draco Meteor": 2, "Overheat": 2, "Psycho Boost": 2, "Fleur Cannon": 2,
+    "Make It Rain": 1, "Superpower": 1, "V-create": 0
+  };
+  var FAILS_IF_HIT_MOVES = { "Focus Punch": 1 };
+
+  function getMultiHitBounds(attacker, move) {
+    try {
+      var attrs = (move && move.attrs) || [];
+      for (var i = 0; i < attrs.length; i++) {
+        var a = attrs[i];
+        if (!a) continue;
+        var cname = a.constructor && a.constructor.name;
+        if (cname === "MultiHitAttr" || typeof a.intrinsicMultiHitType === "number") {
+          var t = typeof a.intrinsicMultiHitType === "number" ? a.intrinsicMultiHitType : a.multiHitType;
+          if (t === 0) return { min: 2, avg: 2, max: 2 };
+          if (t === 2) return { min: 3, avg: 3, max: 3 };
+          if (t === 3) return { min: 1, avg: 7, max: 10 };
+          if (t === 1) {
+            var abName = attacker && attacker.getAbility ? (attacker.getAbility().name || "") : "";
+            if (abName === "Skill Link") return { min: 5, avg: 5, max: 5 };
+            var items = attacker && attacker.getHeldItems ? serializeHeldItems(attacker) : [];
+            if (hasHeldItemNamed(items, "loaded dice")) return { min: 4, avg: 4.5, max: 5 };
+            return { min: 2, avg: 3.1, max: 5 };
+          }
+        }
+      }
+    } catch (_) {}
+    return { min: 1, avg: 1, max: 1 };
+  }
+
   function computeDamagePreview(attacker, defender, move, revealed) {
     try {
       if (!move || move.category === 2 || move.power < 0) return null;
@@ -417,9 +448,11 @@
         ignoreAllyAbility: !(ally && ally.waveData && ally.waveData.abilityRevealed),
         ignoreSourceAllyAbility: false
       });
-      var maxDmg = res && typeof res.damage === "number" ? res.damage : 0;
-      if (maxDmg <= 0) return "0%";
-      var minDmg = Math.floor(maxDmg * 0.85);
+      var perHitMax = res && typeof res.damage === "number" ? res.damage : 0;
+      if (perHitMax <= 0) return "0%";
+      var mh = getMultiHitBounds(attacker, move);
+      var minDmg = Math.floor(perHitMax * 0.85) * mh.min;
+      var maxDmg = perHitMax * mh.max;
       var hp = Math.max(1, defender.hp);
       var maxHp = Math.max(1, defender.getMaxHp());
 
@@ -431,6 +464,7 @@
         }
       }
       if (minDmg >= hp) return "OHKO";
+      if (maxDmg >= hp) return "OHKO?";
       if (minDmg * 2 >= hp) return "2HKO";
       var minPct = Math.round((Math.min(minDmg, hp) / maxHp) * 100);
       var maxPct = Math.round((Math.min(maxDmg, hp) / maxHp) * 100);
@@ -910,7 +944,11 @@
       }
     }
 
-    var minDmg = Math.floor(maxDmg * 0.85);
+    var mh = getMultiHitBounds(attacker, move);
+    var perHitMax = maxDmg;
+    var minDmg = Math.floor(perHitMax * 0.85) * mh.min;
+    maxDmg = perHitMax * mh.max;
+    var avgDmg = Math.round(perHitMax * 0.925 * mh.avg);
     var hp = Math.max(1, defender.hp || defender.getMaxHp());
     var maxHp = Math.max(1, defender.getMaxHp());
     var breaksShield = false;
@@ -919,18 +957,22 @@
       var threshold = defender.bossSegmentIndex * segSize;
       if (hp - minDmg <= threshold) breaksShield = true;
     }
-    var koText = breaksShield ? "Shield" : (minDmg >= hp ? "OHKO" : (minDmg * 2 >= hp ? "2HKO" : (Math.round((Math.min(maxDmg, hp) / maxHp) * 100) + "%")));
+    var koText = breaksShield ? "Shield" : (minDmg >= hp ? "OHKO" : (maxDmg >= hp ? "OHKO?" : (minDmg * 2 >= hp ? "2HKO" : (Math.round((Math.min(maxDmg, hp) / maxHp) * 100) + "%"))));
     return {
       eff: eff,
       minDmg: minDmg,
+      avgDmg: avgDmg,
       maxDmg: maxDmg,
       maxPct: Math.round((maxDmg / maxHp) * 100),
+      curPct: Math.round((maxDmg / hp) * 100),
       koText: koText,
-      breaksShield: breaksShield
+      breaksShield: breaksShield,
+      hits: mh.max > 1 ? mh.avg : 1
     };
   }
 
-  function estimateFairStabThreat(enemy, player) {
+  function estimateFairStabThreats(enemy, player) {
+    var list = [];
     try {
       var eTypes = enemy.getTypes ? enemy.getTypes({ returnOriginalTypesIfStellar: true }) : [];
       var lv = enemy.level || 50;
@@ -938,15 +980,15 @@
       var eSpA = enemy.getStat ? enemy.getStat(3) : 100;
       var pDef = player.getStat ? player.getStat(2) : 100;
       var pSpD = player.getStat ? player.getStat(4) : 100;
+      var pHp = Math.max(1, player.hp || player.getMaxHp());
       var pMaxHp = Math.max(1, player.getMaxHp());
       var bestRatio = Math.max(eAtk / Math.max(1, pDef), eSpA / Math.max(1, pSpD));
-      var best = null;
       for (var i = 0; i < eTypes.length; i++) {
         var t = eTypes[i];
         var eff = 1;
         try { eff = player.getAttackTypeEffectiveness(t, { source: enemy, simulated: true }); } catch (_) {}
         var dmg = eff === 0 ? 0 : Math.max(1, Math.floor(((((2 * lv) / 5 + 2) * 80 * bestRatio) / 50 + 2) * 1.5 * eff));
-        var cand = {
+        list.push({
           name: "Est. " + formatLabel(typeName(t)) + " STAB",
           type: typeName(t),
           power: 80,
@@ -954,17 +996,18 @@
           priority: 0,
           eff: eff,
           minDmg: Math.floor(dmg * 0.85),
+          avgDmg: Math.round(dmg * 0.925),
           maxDmg: dmg,
           maxPct: Math.round((dmg / pMaxHp) * 100),
+          curPct: Math.round((dmg / pHp) * 100),
           seen: false,
-          estimated: true
-        };
-        if (!best || cand.maxDmg > best.maxDmg) best = cand;
+          estimated: true,
+          offDrop: 0,
+          failsIfHit: false
+        });
       }
-      return best;
-    } catch (_) {
-      return null;
-    }
+    } catch (_) {}
+    return list;
   }
 
   function computePureMatchupScore(mon, opp) {
@@ -1012,13 +1055,33 @@
     }
   }
 
-  function getEnemySeenMoveIds(enemy) {
-    var set = Object.create(null);
+  var seenMovesWave = -1;
+  var seenMovesByEnemy = Object.create(null);
+
+  function getEnemySeenMoveIds(enemy, wave) {
+    if (wave !== seenMovesWave) {
+      seenMovesWave = wave;
+      seenMovesByEnemy = Object.create(null);
+    }
+    var eid = enemy && enemy.id;
+    var set = (eid != null && seenMovesByEnemy[eid]) ? seenMovesByEnemy[eid] : Object.create(null);
+    if (eid != null) seenMovesByEnemy[eid] = set;
+    // 1. Check summonData.moveHistory (current switch-in)
     try {
       var hist = (enemy.summonData && enemy.summonData.moveHistory) || [];
       for (var i = 0; i < hist.length; i++) {
         if (hist[i] && typeof hist[i].move === "number" && hist[i].move > 0) {
           set[hist[i].move] = true;
+        }
+      }
+    } catch (_) {}
+    // 2. Check ppUsed > 0 (persists across switches for the entire battle!)
+    try {
+      var ms = enemy.getMoveset ? enemy.getMoveset() : [];
+      for (var j = 0; j < ms.length; j++) {
+        var pm = ms[j];
+        if (pm && pm.ppUsed > 0 && typeof pm.moveId === "number") {
+          set[pm.moveId] = true;
         }
       }
     } catch (_) {}
@@ -1074,11 +1137,11 @@
     for (var ke = 0; ke < aliveEnemies.length; ke++) {
       var en = aliveEnemies[ke];
       var enSeen = Boolean(activeEnemyIds[en.id] || (seenSet && seenSet.has && seenSet.has(en.id)));
-      var histLen = (en.summonData && en.summonData.moveHistory) ? en.summonData.moveHistory.length : 0;
+      var seenMoveCount = Object.keys(getEnemySeenMoveIds(en, currentBattle.waveIndex || 0)).length;
       var enSpd = (activeEnemyIds[en.id] && en.getEffectiveStat) ? en.getEffectiveStat(5) : (en.getStat ? en.getStat(5) : 0);
       var enItems = en.getHeldItems ? en.getHeldItems().length : 0;
       var enTrapped = Boolean(en.isTrapped && en.isTrapped());
-      keyParts.push(en.id + ":" + en.hp + ":" + (activeEnemyIds[en.id] ? 1 : 0) + ":" + (enSeen ? 1 : 0) + ":" + (en.waveData && en.waveData.abilityRevealed ? 1 : 0) + ":" + histLen + ":" + enSpd + ":" + enItems + ":" + (enTrapped ? 1 : 0) + ":" + (en.bossSegmentIndex || 0) + ":" + (en.status ? en.status.effect : 0) + ":" + JSON.stringify(getStatStages(en)));
+      keyParts.push(en.id + ":" + en.hp + ":" + (activeEnemyIds[en.id] ? 1 : 0) + ":" + (enSeen ? 1 : 0) + ":" + (en.waveData && en.waveData.abilityRevealed ? 1 : 0) + ":" + seenMoveCount + ":" + enSpd + ":" + enItems + ":" + (enTrapped ? 1 : 0) + ":" + (en.bossSegmentIndex || 0) + ":" + (en.status ? en.status.effect : 0) + ":" + JSON.stringify(getStatStages(en)));
     }
     var planKey = keyParts.join("|");
     if (planKey === cachedPlanKey && cachedPlan) {
@@ -1139,7 +1202,7 @@
       var revealed = Boolean(e.waveData && e.waveData.abilityRevealed);
       var isAct = Boolean(activeEnemyIds[e.id]);
       var seen = Boolean(isAct || (seenSet && seenSet.has && seenSet.has(e.id)));
-      var seenMoveIds = getEnemySeenMoveIds(e);
+      var seenMoveIds = getEnemySeenMoveIds(e, currentBattle.waveIndex || 0);
       var moves = [];
       try {
         moves = e.getMoveset().map(function (pm) {
@@ -1211,33 +1274,43 @@
           var frRes = eRev ? scRes : safeSimulateMoveDamage(pObj, eObj, m2, true, false);
           var meta = pNodes[pi2].moves[mi2] || {};
           if (scRes) {
+            var mName2 = meta.name || pm2.getName();
             scoutList.push({
-              name: meta.name || pm2.getName(),
+              name: mName2,
               type: meta.type || typeName(m2.type),
               power: meta.power || 0,
               accuracy: meta.accuracy || 100,
               priority: meta.priority || 0,
               eff: scRes.eff,
               minDmg: scRes.minDmg,
+              avgDmg: scRes.avgDmg,
               maxDmg: scRes.maxDmg,
               maxPct: scRes.maxPct,
+              curPct: scRes.curPct,
               koText: scRes.koText,
-              breaksShield: scRes.breaksShield
+              breaksShield: scRes.breaksShield,
+              offDrop: OFF_DROP_MOVES[mName2] || 0,
+              failsIfHit: Boolean(FAILS_IF_HIT_MOVES[mName2])
             });
           }
           if (frRes) {
+            var mName2f = meta.name || pm2.getName();
             fairList.push({
-              name: meta.name || pm2.getName(),
+              name: mName2f,
               type: meta.type || typeName(m2.type),
               power: meta.power || 0,
               accuracy: meta.accuracy || 100,
               priority: meta.priority || 0,
               eff: frRes.eff,
               minDmg: frRes.minDmg,
+              avgDmg: frRes.avgDmg,
               maxDmg: frRes.maxDmg,
               maxPct: frRes.maxPct,
+              curPct: frRes.curPct,
               koText: frRes.koText,
-              breaksShield: frRes.breaksShield
+              breaksShield: frRes.breaksShield,
+              offDrop: OFF_DROP_MOVES[mName2f] || 0,
+              failsIfHit: Boolean(FAILS_IF_HIT_MOVES[mName2f])
             });
           }
         }
@@ -1263,8 +1336,9 @@
           var dRes = safeSimulateMoveDamage(eObj3, pObj3, m3, false, false);
           var meta3 = eNodes[ei3].moves[mi3] || {};
           if (dRes) {
+            var mName3 = meta3.name || pm3.getName();
             scoutMoves.push({
-              name: meta3.name || pm3.getName(),
+              name: mName3,
               type: meta3.type || typeName(m3.type),
               power: meta3.power || 0,
               accuracy: meta3.accuracy || 100,
@@ -1272,14 +1346,18 @@
               seen: Boolean(meta3.seen),
               eff: dRes.eff,
               minDmg: dRes.minDmg,
+              avgDmg: dRes.avgDmg,
               maxDmg: dRes.maxDmg,
               maxPct: dRes.maxPct,
-              koText: dRes.koText
+              curPct: dRes.curPct,
+              koText: dRes.koText,
+              offDrop: OFF_DROP_MOVES[mName3] || 0,
+              failsIfHit: Boolean(FAILS_IF_HIT_MOVES[mName3])
             });
           }
         }
-        var estStab = estimateFairStabThreat(eObj3, pObj3);
-        rowE.push({ scout: scoutMoves, estStab: estStab });
+        var estStabs = estimateFairStabThreats(eObj3, pObj3);
+        rowE.push({ scout: scoutMoves, estStabs: estStabs });
       }
       eToP.push(rowE);
     }
